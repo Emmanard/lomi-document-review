@@ -121,7 +121,7 @@ export function DocumentDetail({ id }: { id: string }) {
           <p className="mt-1 break-all text-sm text-muted">{d.id}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {d.version.status !== "extracted" ? <StatusChip status={d.version.status} /> : null}
+          <StatusChip status={d.version.status} />
           <div role="radiogroup" aria-label="Version" className="inline-flex flex-wrap gap-1 rounded-full bg-surface p-1">
             {d.versions.map((v) => {
               const on = v.number === d.version.number;

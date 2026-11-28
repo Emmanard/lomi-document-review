@@ -12,7 +12,8 @@ import { UploadForm } from "./UploadForm";
 
 const TYPE_NAME = { invoice: "Invoice", lease: "Lease", market_report: "Market report" } as const;
 
-function Card({ d }: { d: DocumentListItem }) {
+/** One document row. Always shows the extraction status chip (with its text label). */
+export function Card({ d }: { d: DocumentListItem }) {
   const failed = d.status === "failed";
   const runMessage = shortRunMessage(d.lastError, d.status); // plain language; the raw text is on the detail page
   return (
@@ -28,7 +29,7 @@ function Card({ d }: { d: DocumentListItem }) {
               {TYPE_NAME[d.type]} · version {d.currentVersion}
             </span>
           </span>
-          {d.status !== "extracted" ? <StatusChip status={d.status} /> : null}
+          <StatusChip status={d.status} />
         </span>
 
         <span className="mt-4 block">
