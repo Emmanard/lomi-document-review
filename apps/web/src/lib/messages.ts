@@ -18,7 +18,14 @@ export const GENERIC_HINT = "Try again.";
 
 // ---- stored run errors (extraction_runs.last_error) ----------------------------------------
 
-export type RunErrorKind = "not-configured" | "provider-rejected" | "unreadable-pdf" | "temporary" | "interrupted" | "unknown";
+export type RunErrorKind =
+  | "not-configured"
+  | "provider-rejected"
+  | "refused"
+  | "unreadable-pdf"
+  | "temporary"
+  | "interrupted"
+  | "unknown";
 
 /** Classifies the text the worker stores in last_error. */
 export function classifyRunError(raw: string): RunErrorKind {
@@ -26,6 +33,7 @@ export function classifyRunError(raw: string): RunErrorKind {
     return "not-configured";
   }
   if (/PDF could not be parsed|PDF contains no extractable text/i.test(raw)) return "unreadable-pdf";
+  if (/declined to process this document|content filter blocked/i.test(raw)) return "refused";
   if (/lease expired/i.test(raw)) return "interrupted";
   if (/rejected the credentials/i.test(raw)) return "provider-rejected";
   const http = /HTTP (\d{3})/i.exec(raw);
@@ -65,6 +73,12 @@ export function describeRunError(raw: string | null, status: RunStatus): UserMes
       return {
         title: "Extraction isn't set up correctly on this server.",
         hint: "The model provider refused the request. Ask whoever runs this server to check the provider key, model and URL, then press Retry.",
+        technical: raw,
+      };
+    case "refused":
+      return {
+        title: "The model declined to process this document.",
+        hint: "Retrying is unlikely to help. Try a different model or document.",
         technical: raw,
       };
     case "unreadable-pdf":

@@ -9,7 +9,6 @@ The original brief is in [docs/ASSIGNMENT.md](docs/ASSIGNMENT.md). Per-phase not
 ```bash
 cp .env.example .env          # then set LLM_API_KEY and LLM_MODEL in .env
 docker compose up -d --build
-open http://localhost:8080
 ```
 
 Compose starts Postgres, Redis, a one-shot `migrate` (migrations plus an idempotent seed of version 1 of the three sample documents), the API (`:3000`), the worker and the web UI (`:8080`, nginx proxying `/api` to the API).
@@ -25,16 +24,26 @@ What to click first:
 
 ### Other providers
 
-The adapter speaks the OpenAI chat-completions format, so changing provider is configuration only:
+The adapter speaks the OpenAI chat-completions format, so changing provider is three variables:
 
 ```bash
-LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/   # default (Google)
-# LLM_BASE_URL=https://openrouter.ai/api/v1                              # alternative
-LLM_MODEL=<a model id from your provider>
-LLM_API_KEY=<your key>
+# Google's OpenAI-compatible endpoint (the default; the only provider tested live)
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL=<a Gemini model id from Google AI Studio>
+LLM_API_KEY=<your Google AI Studio key>
+
+# OpenRouter
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=<a model id from OpenRouter's model list>
+LLM_API_KEY=<your OpenRouter key>
 ```
 
-It asks for a JSON-schema response format and falls back to JSON mode if the provider rejects that; it sends temperature 0 and retries once without it if the provider rejects it. Whatever comes back is validated with zod and then checked against the document (see below).
+**What was tested live:** Google's endpoint only (`pnpm e2e:live` and the seeded documents through `docker compose up`). **OpenRouter, OpenAI's own API and other OpenAI-compatible endpoints should work through the same three variables, but they were not tested live.** What is tested, with mocked provider responses and a local mock server, is how the adapter copes with providers that differ:
+
+- It asks for a JSON-schema response format. If the provider rejects that it steps down to JSON mode, and if that is rejected too it sends no `response_format` and asks for JSON in the prompt. Each discovery is remembered for the process. It sends temperature 0 and retries without it if the provider rejects it.
+- A provider that ignores `response_format` and answers with prose, a fenced code block or reasoning tags is accepted: the JSON is extracted from the text and then validated with zod.
+- An empty answer, a truncated one or a provider error is retried like any transient failure; a refusal or a content-filtered answer fails the run at once with a clear message.
+- Whatever the provider, every answer is then checked against the document (the four checks below), so a weaker or differently behaved model produces gaps, never unverified values.
 
 ### Develop and test
 

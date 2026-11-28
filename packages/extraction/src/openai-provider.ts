@@ -10,24 +10,34 @@ export interface OpenAiProviderOptions {
   fetchImpl?: typeof fetch;
 }
 
-type Mode = "json_schema" | "json_object";
+/** Ladder of response formats, strictest first. "plain" sends no response_format and only asks for JSON in the prompt. */
+type Mode = "json_schema" | "json_object" | "plain";
+const NEXT_MODE: Record<Mode, Mode | null> = { json_schema: "json_object", json_object: "plain", plain: null };
 
 interface HttpResult {
   status: number;
   body: string;
 }
 
-const FORMAT_REJECTION = /response_format|json_schema|structured|schema|unsupported/i;
+const FORMAT_REJECTION = /response_format|json_schema|json_object|json[ _-]?mode|structured|schema|unsupported/i;
 const TEMPERATURE_REJECTION = /temperature|sampling/i;
+const PLAIN_MODE_SUFFIX =
+  '\n\nReturn ONLY a single JSON object of the form {"fields": [...]}. No markdown fences, no explanation, no text before or after it.';
 const snippet = (s: string): string => s.replace(/\s+/g, " ").slice(0, 200);
 
 /**
- * OpenAI-compatible chat completions adapter. It sends temperature 0 and tries
- * structured outputs (response_format json_schema) first. If the provider answers
- * 400/422 and names the temperature/sampling parameter, the call is retried once
- * without it; if it names the response format, the call falls back to JSON mode.
- * Both discoveries are remembered. max_tokens is deliberately not set. The model's
- * output is always validated with zod.
+ * OpenAI-compatible chat completions adapter, written to work with providers that support,
+ * ignore or reject `response_format`.
+ *
+ * - It sends temperature 0 and asks for structured outputs (json_schema) first. If the
+ *   provider answers 400/422 naming temperature or sampling, the call is retried without it;
+ *   if it names the response format, it steps down json_schema -> json_object -> plain
+ *   (no response_format, JSON requested in the prompt). Each discovery is remembered.
+ * - A provider that silently ignores response_format may answer with prose or a fenced block;
+ *   the JSON is extracted tolerantly (see parseModelOutput).
+ * - Whatever the mode, the output is validated with zod here and checked against the document
+ *   by the validation pipeline afterwards, so no provider's answer is trusted.
+ * - max_tokens is deliberately not set.
  */
 export class OpenAiCompatibleProvider implements ExtractionProvider {
   readonly model: string;
@@ -57,12 +67,13 @@ export class OpenAiCompatibleProvider implements ExtractionProvider {
     const details: CallDetails = { prompt, mode: this.mode };
 
     let res = await this.post(request, opts.signal, details);
-    // At most two adaptations (temperature and response format), each tried once.
-    for (let i = 0; i < 2 && (res.status === 400 || res.status === 422); i++) {
+    // At most three adaptations: temperature, then up to two steps down the response-format ladder.
+    for (let i = 0; i < 3 && (res.status === 400 || res.status === 422); i++) {
+      const next = NEXT_MODE[this.mode];
       if (this.sendTemperature && TEMPERATURE_REJECTION.test(res.body)) {
         this.sendTemperature = false;
-      } else if (this.mode === "json_schema" && FORMAT_REJECTION.test(res.body)) {
-        this.mode = "json_object";
+      } else if (next && FORMAT_REJECTION.test(res.body)) {
+        this.mode = next;
       } else {
         break;
       }
@@ -85,18 +96,22 @@ export class OpenAiCompatibleProvider implements ExtractionProvider {
   }
 
   private async post(request: ExtractionRequest, signal: AbortSignal, details: CallDetails): Promise<HttpResult> {
-    const responseFormat =
-      this.mode === "json_schema"
-        ? { type: "json_schema", json_schema: { name: "extraction", strict: true, schema: responseJsonSchema(request) } }
-        : { type: "json_object" };
+    const userContent = buildUserPrompt(request) + (this.mode === "plain" ? PLAIN_MODE_SUFFIX : "");
     const payload: Record<string, unknown> = {
       model: this.model,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: buildUserPrompt(request) },
+        { role: "user", content: userContent },
       ],
-      response_format: responseFormat,
     };
+    if (this.mode === "json_schema") {
+      payload["response_format"] = {
+        type: "json_schema",
+        json_schema: { name: "extraction", strict: true, schema: responseJsonSchema(request) },
+      };
+    } else if (this.mode === "json_object") {
+      payload["response_format"] = { type: "json_object" };
+    }
     if (this.sendTemperature) payload["temperature"] = 0;
     try {
       const res = await this.fetchImpl(this.url, {
@@ -132,21 +147,34 @@ export class OpenAiCompatibleProvider implements ExtractionProvider {
     }
     const obj = json as {
       error?: { message?: unknown };
-      choices?: { finish_reason?: string; message?: { content?: unknown } }[];
+      choices?: { finish_reason?: string; message?: { content?: unknown; refusal?: unknown } }[];
     };
     if (obj.error) {
       const m = typeof obj.error.message === "string" ? obj.error.message : "unknown error";
       throw new TransientError(`LLM provider reported an error: ${snippet(m)}`, details);
     }
     const choice = obj.choices?.[0];
-    const content = choice?.message?.content;
+    if (!choice) throw new TransientError("LLM response contained no choices.", details);
+
+    // A refusal or a content filter will not change on retry: fail visibly instead of looping.
+    const refusal = choice.message?.refusal;
+    if (typeof refusal === "string" && refusal.trim()) {
+      throw new PermanentError(`The model declined to process this document: ${snippet(refusal)}`, details);
+    }
+    if (choice.finish_reason === "content_filter") {
+      throw new PermanentError("The provider's content filter blocked this response.", details);
+    }
+
+    const content = choice.message?.content;
     const text =
       typeof content === "string"
         ? content
         : Array.isArray(content)
           ? content.map((p: { text?: unknown }) => (typeof p.text === "string" ? p.text : "")).join("")
-          : "";
-    if (choice?.finish_reason === "length") {
+          : content && typeof content === "object"
+            ? JSON.stringify(content) // some providers return the parsed object itself
+            : "";
+    if (choice.finish_reason === "length") {
       throw new TransientError("LLM response was truncated (finish_reason=length).", details);
     }
     if (!text.trim()) throw new TransientError("LLM response had no message content.", details);

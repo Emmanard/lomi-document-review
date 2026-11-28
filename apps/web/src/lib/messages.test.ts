@@ -20,6 +20,8 @@ describe("classifyRunError", () => {
     ["LLM request failed: fetch failed", "temporary"],
     ["Model response was not valid JSON.", "temporary"],
     ["Model response did not match the expected schema (fields: x).", "temporary"],
+    ["The model declined to process this document: I can't help with that.", "refused"],
+    ["The provider's content filter blocked this response.", "refused"],
     ["lease expired", "interrupted"],
     ["something nobody planned for", "unknown"],
   ])("%s -> %s", (raw, kind) => {
@@ -60,6 +62,12 @@ describe("describeRunError", () => {
   it("a provider that rejects the request or credentials is a server setup problem", () => {
     const m = describeRunError("LLM provider rejected the credentials (HTTP 401).", "failed");
     expect(m?.title).toBe("Extraction isn't set up correctly on this server.");
+  });
+
+  it("a refusal says retrying is unlikely to help", () => {
+    const m = describeRunError("The model declined to process this document: nope", "failed");
+    expect(m).toMatchObject({ title: "The model declined to process this document.", technical: "The model declined to process this document: nope" });
+    expect(m?.hint).toMatch(/different model or document/);
   });
 
   it("unreadable PDF", () => {

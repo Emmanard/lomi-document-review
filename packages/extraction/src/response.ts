@@ -16,10 +16,64 @@ const outputSchema = z.object({
   ),
 });
 
-/** Removes a ```json fence some providers add in JSON mode. */
-function stripFence(content: string): string {
-  const m = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(content);
-  return m?.[1] ?? content;
+/** Reasoning models sometimes prepend <think>...</think>; its text may contain braces. */
+function stripThinking(content: string): string {
+  return content.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
+}
+
+/** Returns the balanced {...} object text starting at `start`, respecting strings, or null. */
+function balancedObject(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (inString) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+const MAX_CANDIDATES = 20;
+
+const hasFields = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && Array.isArray((v as { fields?: unknown }).fields);
+
+/**
+ * Finds the JSON the model produced even when it did not follow "JSON only": the whole content,
+ * a fenced block anywhere in it, or the first balanced object inside surrounding prose. An object
+ * with a `fields` array is preferred. The result is only a candidate: zod validates it afterwards.
+ */
+export function extractJson(content: string): unknown {
+  const text = stripThinking(content).trim();
+  const candidates: string[] = [text];
+  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) if (m[1]) candidates.push(m[1].trim());
+  let starts = 0;
+  for (let i = text.indexOf("{"); i !== -1 && starts < MAX_CANDIDATES; i = text.indexOf("{", i + 1), starts++) {
+    const obj = balancedObject(text, i);
+    if (obj) candidates.push(obj);
+  }
+
+  let firstParsed: { value: unknown } | null = null;
+  for (const c of candidates) {
+    try {
+      const value: unknown = JSON.parse(c);
+      if (hasFields(value)) return value;
+      if (!firstParsed && typeof value === "object" && value !== null) firstParsed = { value };
+    } catch {
+      // not JSON; try the next candidate
+    }
+  }
+  if (firstParsed) return firstParsed.value;
+  throw new SyntaxError("no JSON object found");
 }
 
 /**
@@ -29,7 +83,7 @@ function stripFence(content: string): string {
 export function parseModelOutput(content: string, details: CallDetails = {}): RawFieldResult[] {
   let json: unknown;
   try {
-    json = JSON.parse(stripFence(content));
+    json = extractJson(content);
   } catch {
     throw new TransientError("Model response was not valid JSON.", details);
   }
