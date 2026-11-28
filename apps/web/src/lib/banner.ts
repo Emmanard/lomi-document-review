@@ -1,0 +1,33 @@
+import type { DocumentDetail } from "@lomi/shared";
+import { isActive, valueCountText } from "./labels";
+
+export type BannerTone = "attention" | "error" | "busy" | "ok";
+
+export interface Banner {
+  tone: BannerTone;
+  text: string;
+  /** Shown under the headline, for example the last error of a queued retry. */
+  detail?: string;
+  showRetry: boolean;
+}
+
+/** The one-line answer to "what do I need to do here?". */
+export function bannerFor(d: DocumentDetail): Banner {
+  const { status, lastError, canRetry, attempt } = d.version;
+  const pending = d.values.filter((v) => v.status === "pending").length;
+
+  if (status === "failed") {
+    return { tone: "error", text: "Extraction failed", detail: lastError ?? undefined, showRetry: canRetry };
+  }
+  if (isActive(status)) {
+    const text = status === "queued" ? "Waiting to be extracted" : `Extracting (attempt ${attempt})`;
+    return {
+      tone: "busy",
+      text,
+      detail: lastError ? `Last attempt failed, retrying automatically: ${lastError}` : undefined,
+      showRetry: false,
+    };
+  }
+  if (pending > 0) return { tone: "attention", text: valueCountText(pending), showRetry: false };
+  return { tone: "ok", text: "All values reviewed", showRetry: false };
+}

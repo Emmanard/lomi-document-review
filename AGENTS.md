@@ -50,7 +50,8 @@ turbo.json must define real tasks: `build` (dependsOn `^build`, outputs `dist/**
 ```
 DATABASE_URL=postgresql://postgres:postgres@postgres:5432/docreview
 REDIS_URL=redis://redis:6379
-LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/   # default: Google's OpenAI-compatible endpoint
+# alternative: LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=<set to a current Gemini flash model id from the provider's model list>
 LLM_API_KEY=            # empty by default
 LLM_TIMEOUT_MS=45000
@@ -61,7 +62,7 @@ MAX_ATTEMPTS=3
 LOG_LEVEL=info
 ```
 
-The LLM adapter is OpenAI-compatible (chat completions with JSON schema response format where supported, always validated with zod afterwards). Provider swap = change env only.
+The LLM adapter is OpenAI-compatible (chat completions with JSON schema response format where supported, falling back to JSON mode; temperature 0, retried once without it if the provider rejects it; always validated with zod afterwards). Google's OpenAI-compatible endpoint is the default and OpenRouter is the documented alternative. Provider swap = change env only.
 
 ## 4. Database schema (Prisma, real migrations, no `db push`)
 

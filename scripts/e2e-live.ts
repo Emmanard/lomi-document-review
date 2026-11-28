@@ -12,8 +12,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildValues, createProvider, parsePdfText, planCarryOver } from "../packages/extraction/dist/index.js";
-import type { BaseValue, ValueToStore } from "../packages/extraction/dist/index.js";
+import { TransientError, buildValues, createProvider, parsePdfText, planCarryOver } from "../packages/extraction/dist/index.js";
+import type { BaseValue, ExtractionProvider, ExtractionRequest, ValueToStore } from "../packages/extraction/dist/index.js";
 import { documentTypeSchema, fixturesDir, loadFieldConfig } from "../packages/shared/dist/index.js";
 import type { DocumentType } from "../packages/shared/dist/index.js";
 
@@ -73,6 +73,34 @@ const cut = (s: string | null, n: number): string => {
   return flat.length > n ? flat.slice(0, n - 1) + "~" : flat;
 };
 const pad = (s: string, n: number): string => s.padEnd(n);
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const RETRY_DELAYS_MS = [2000, 5000]; // three attempts in total, like the worker's transient handling
+
+/** Provider timeouts surface as TimeoutError/AbortError; 5xx, 429 and network errors are TransientError. */
+function isTransient(err: unknown): boolean {
+  if (err instanceof TransientError) return true;
+  return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+}
+
+/** Calls the provider, retrying transient errors up to 3 attempts with a short backoff. */
+async function extractWithRetry(
+  provider: ExtractionProvider,
+  request: ExtractionRequest,
+  timeoutMs: number,
+  label: string,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await provider.extract(request, { signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      const delay = RETRY_DELAYS_MS[attempt - 1];
+      if (!isTransient(err) || delay === undefined) throw err;
+      out(`${label}: transient error (${err instanceof Error ? err.message : String(err)}); retry ${attempt}/${RETRY_DELAYS_MS.length} in ${delay / 1000}s`);
+      await sleep(delay);
+    }
+  }
+}
+
 const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
 
 function printTable(rows: ValueToStore[]): void {
@@ -124,10 +152,7 @@ async function main(): Promise<number> {
     const started = Date.now();
     let built;
     try {
-      const response = await provider.extract(
-        { documentType: type, fields, text },
-        { signal: AbortSignal.timeout(timeoutMs) },
-      );
+      const response = await extractWithRetry(provider, { documentType: type, fields, text }, timeoutMs, doc.id);
       built = buildValues(fields, response.fields, text);
       out(`call took ${((Date.now() - started) / 1000).toFixed(1)}s`);
     } catch (err) {
@@ -168,10 +193,7 @@ async function main(): Promise<number> {
     const fields = fieldConfig.invoice;
     const text2 = await parsePdfText(new Uint8Array(readFileSync(join(dir, v2.file))));
     try {
-      const response = await provider.extract(
-        { documentType: "invoice", fields, text: text2 },
-        { signal: AbortSignal.timeout(timeoutMs) },
-      );
+      const response = await extractWithRetry(provider, { documentType: "invoice", fields, text: text2 }, timeoutMs, "doc-invoice-001 v2");
       const built2 = buildValues(fields, response.fields, text2);
       printTable(built2.values);
 

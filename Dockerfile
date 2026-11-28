@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# One Dockerfile, several targets: migrate, api, worker (web is added in a later phase).
+# One Dockerfile, several targets: migrate, api, worker, web.
 
 FROM node:22-bookworm-slim AS base
 RUN apt-get update \
@@ -47,3 +47,9 @@ CMD ["node", "apps/api/dist/main.js"]
 
 FROM runtime AS worker
 CMD ["node", "apps/worker/dist/main.js"]
+
+# Static UI served by nginx; /api is proxied to the api service with the prefix stripped.
+FROM nginx:1.27-alpine AS web
+COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+EXPOSE 80
