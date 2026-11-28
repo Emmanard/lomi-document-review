@@ -1,34 +1,50 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { ValueView } from "@lomi/shared";
 import { locateEvidence, splitAround } from "../lib/highlight";
+import { prefersReducedMotion } from "../lib/motion";
+import { EYEBROW } from "../ui";
 
 export function TextPanel({ text, selected }: { text: string | null; selected: ValueView | null }) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const markRef = useRef<HTMLElement>(null);
   const range = useMemo(() => (selected ? locateEvidence(text, selected) : null), [text, selected]);
   const parts = useMemo(() => splitAround(text ?? "", range), [text, range]);
 
-  // Scroll the quote into view when a card is selected; skip quietly when it cannot be located.
+  // Bring the quote into view inside the panel (not the whole page); skip quietly when it cannot be located.
   useEffect(() => {
-    markRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const box = boxRef.current;
+    const mark = markRef.current;
+    if (!box || !mark) return;
+    const top = mark.offsetTop - box.clientHeight / 2 + mark.offsetHeight / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }, [range?.start, range?.end, selected?.id]);
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white">
-      <h2 className="border-b border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Document text (this version)</h2>
+    <section id="document-text" aria-labelledby="document-text-heading" className="rounded-card bg-surface p-4 sm:p-5">
+      <span className={EYEBROW}>Source</span>
+      <h2 id="document-text-heading" className="mt-2 text-lg font-semibold tracking-tight">
+        Document text <span className="text-sm font-normal text-muted">(this version)</span>
+      </h2>
       {text === null ? (
-        <p className="p-4 text-sm text-slate-500">The text appears once extraction has run.</p>
+        <p className="mt-3 rounded-panel bg-panel p-4 text-sm text-muted">The text appears once extraction has run.</p>
       ) : (
-        <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed text-slate-800">
-          {parts.before}
-          {parts.match ? (
-            <mark ref={markRef} className="rounded bg-yellow-200 px-0.5">{parts.match}</mark>
-          ) : null}
-          {parts.after}
-        </pre>
+        <div ref={boxRef} className="relative mt-3 max-h-[60vh] overflow-auto rounded-panel bg-panel p-4">
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
+            {parts.before}
+            {parts.match ? (
+              <mark ref={markRef} className="rounded bg-mark px-0.5 text-ink">
+                {parts.match}
+              </mark>
+            ) : null}
+            {parts.after}
+          </pre>
+        </div>
       )}
       {selected && selected.evidence && !range ? (
-        <p className="border-t border-slate-200 px-4 py-2 text-xs text-slate-500">The quote for {selected.field} could not be located in the text.</p>
+        <p className="mt-3 text-xs text-muted">The quote for {humanName(selected.field)} could not be located in the text.</p>
       ) : null}
     </section>
   );
 }
+
+const humanName = (field: string): string => field.replace(/_/g, " ");

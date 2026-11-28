@@ -1,25 +1,16 @@
 # Phase 4 report: review UI
 
-Status: UI built and checked in a browser against a mock API; the Docker part of the gate is NOT done (see "Blocked: Docker"). Not committed. Phase 5 not started.
+Status: complete. The full gate passed on a clean Docker stack and the checklist was walked against the real stack (results below). Not committed. Phase 5 not started.
 Run by Emmanuel Omunizua for the Lomi Labs take-home; design decisions are his, the agent is the implementation tool.
 
-## Blocked: Docker (needs you)
+## Docker gate: now complete
 
-The final gate step, `docker compose down -v && docker compose up` with the UI serving the three seeded documents, could not be completed. Partway through, Docker Desktop's VM went read-only: every build, volume or container creation now fails with `read-only file system` (for example `write .../io.containerd.metadata.v1.bolt/meta.db: read-only file system`). The host disk is nearly full (`df /` shows about 890 MiB free; Docker Desktop's data folder is about 20 GB, with about 6.6 GB of reclaimable build cache and 3.7 GB of reclaimable images). I did not delete anything of yours to fix it.
+Earlier in the phase Docker Desktop's VM went read-only because the host disk was nearly full. After you freed space and restarted Docker, I ran the gate on a clean stack:
 
-What happened in order: `docker compose down -v` succeeded (so the old dev Postgres volume is gone, including the extracted values from the earlier live run), then the first `up --build` failed while extracting a layer. The `web` image itself did build earlier in the same session (76 MB image `lomi-document-review-web`), but I could not start it or run `nginx -t` in it.
-
-To finish, from your terminal:
-
-```bash
-# 1. free some host disk space (empty Trash, remove old downloads, etc.), then restart Docker Desktop
-# 2. optionally reclaim Docker space (this also removes build cache of other projects):
-docker builder prune
-# 3. the gate:
-docker compose down -v && docker compose up -d --build
-```
-
-Expected: postgres, redis, migrate (exits 0), api, worker, web all up; UI at http://localhost:8080. With a key in your environment the worker extracts the three seeded documents at boot (a few live calls); without one they show Failed with the missing-key message and a Retry button.
+- `docker compose down -v && docker compose up -d --build`: postgres, redis, migrate (exit 0, seeded 3 documents), api, worker and web all up; api, postgres, redis and web report healthy.
+- http://localhost:8080 serves the UI (index 200, SPA fallback 200); `/api/...` is proxied with the prefix stripped (`/api/healthz` and `/api/documents` answer through nginx).
+- The list shows the three seeded documents. With your key in the environment the worker extracted them at boot. The provider was overloaded (HTTP 503 "high demand", and one 45 s timeout), so the invoice and lease each needed three attempts before extracting; the market report extracted on the first attempt (6 values, 1 gap). The per-call log line shows `mode: json_schema` and the HTTP status for every call, so the provider accepts structured outputs.
+- `pnpm test:integration` against this stack's Postgres and Redis: db 19, worker 39, api 31, all passing (`--concurrency=1`).
 
 ## What was built
 
@@ -40,22 +31,41 @@ Expected: postgres, redis, migrate (exits 0), api, worker, web all up; UI at htt
 
 ## Gate results
 
-- `pnpm turbo run build lint typecheck test`: 24/24 tasks. Unit tests: web 23, extraction 165, shared 15.
+- `pnpm turbo run build lint typecheck test`: 24/24 tasks (re-run for the web package after the last fix). Unit tests: web 23, extraction 165, shared 15.
 - `pnpm typecheck:scripts`: clean.
-- The backend integration tests were not re-run in this phase (Postgres and Redis are not available while Docker is down); Phase 4 changed no backend code.
-- Docker: not completed (above).
+- `pnpm test:integration`: db 19, worker 39, api 31 (89), all passing.
+- Clean `docker compose down -v && docker compose up -d --build`: all services healthy, UI lists the three seeded documents (above).
 
-## What I did verify, and how
+## Results of the checklist on the real stack
 
-I ran the Vite dev server against a throwaway mock API (a few dozen lines in the session scratchpad, not in the repo; both processes are stopped) and used the in-app browser:
+All in the in-app browser at http://localhost:8080 against the real api, worker, Postgres, Redis and provider.
 
-- The list sorted failed first, then pending-review documents, with the attention headline and the upload form.
-- The invoice v2 detail: banner "2 values need review"; `due_date` and `total_amount` pending with "Previous: ... (approved, v1)" and "(corrected to 5230.30, v1)"; three carried-over cards ("Carried over from v1"), the corrected vendor name shown by its corrected value.
-- Clicking a card highlighted its quote in the text panel; Correct opened the form; saving an empty value showed "A value is required to correct."
-- Upload new version while blocked showed the API's 409 message.
-- The failed document showed the failure banner and Retry; after Retry the banner moved to "Extracting (attempt 1)" and then to "1 value needs review" on its own through polling.
+| # | Step | Result |
+|---|------|--------|
+| 1 | List | Three documents, headline "3 of 3 documents need your attention", each row "N to review" with progress text; sorted with attention first. |
+| 2 | Open invoice | Banner "5 values need review"; the text panel shows the invoice text; quotes are short and label-inclusive (for example "Invoice Number: INV-2025-0847"). |
+| 3 | Highlight | Clicking the `due_date` card highlighted "Due Date: 2025-10-14" in the text panel. |
+| 4 | Approve | `invoice_number` became Approved, the banner dropped to 4, the card moved below the pending ones. |
+| 5 | Correct | Empty save gave "A value is required to correct." Saving 5230.30 with a note: badge Corrected, 5230.30 shown big, "Extracted value: 5230.29" and the note underneath, banner 3. |
+| 6 | Review all | Approved `issue_date` and `due_date`; corrected `vendor_name` to "Meridian Office Supplies LLC" (note "title case"). Banner turned green: "All values reviewed". |
+| 7a | Gap (market report) | `median_household_income` shows the orange "Not found in the document" box with the model's reason ("Median household income is not stated in the document.") and "No source quote". |
+| 7b | Confirm missing | Badge "Confirmed missing", value "No value", the gap reason kept; banner count dropped to 5. |
+| 7c | Enter value | On the same gap: value 85000.00 with a note; badge Corrected, no source quote, the gap reason still shown. Append-only: the later review wins (the two reviews are separate rows). |
+| 8 | Upload v2 | Uploaded the real bytes of `invoice-001.v2.pdf` (1718 bytes) through the page's file input (a native file dialog cannot be driven from here). The page jumped to v2 and showed "Extracting (attempt 1)". The provider returned 503 three times, so v2 ended Failed with the failure banner and a Retry button. |
+| 12 | Failure and Retry | Clicked Retry in the UI: the run went back to the queue and extracted on attempt 5 (attempt stays monotonic; the budget became 3 + 3). This was a real failure rather than the staged one in the checklist. |
+| 9 | Carry-over | Exactly 3 "Carried over from v1" (`invoice_number`, `issue_date`, `vendor_name`; the vendor shows the corrected name and its note) and 2 Pending: `due_date` "Previous: 2025-10-14 (approved, v1)" and `total_amount` "Previous: 5230.29 (corrected to 5230.30, v1)". Banner "2 values need review". Progress via the API: 2 pending, 3 carried over, total 5. The database holds 10 reviews, 3 of them carried. |
+| 10 | Older version | v1 opens read-only with a grey notice and a link to the current version; no Approve or Correct buttons; v1's own text (no "REVISED"); all v1 values and reviews unchanged. |
+| 11 | Blocked upload | While v2 was queued or extracting, a second upload showed "The current version is still being extracted; wait for it to finish before uploading another." |
+| 13 | Polling stops | With everything extracted, a wrapped `fetch` counted 0 requests in 7 seconds. (While v2 was extracting the page polled and updated by itself.) |
+| 14 | Bad files | Through nginx: a non-PDF returned 415 `INVALID_FILE` and a file just over 10 MB returned 413 `FILE_TOO_LARGE` (the API's own message, so nginx's 11 MB limit lets it through). I checked these with curl, not by driving the form in the browser. |
 
-Not verified in a browser: the real API (Docker was unavailable), file selection through a native file dialog (triggered through script instead), mobile widths, and the Confirm missing and Enter value flows on real gap data (covered by the same code path as Approve and Correct).
+Final state of the stack's data: invoice at v2 extracted (2 pending, 3 carried over), lease v1 extracted (5 pending), market report v1 extracted (5 pending, 1 corrected). It is your reviewed data, so `down -v` will reset it.
+
+## Findings
+
+1. **Bug found and fixed: stale blocked-upload message.** The red 409 text next to "Upload new version" stayed on screen after the document moved on (it was still visible next to "Extraction failed" and next to the carried-over cards). It is now cleared whenever the current version's status changes (`DocumentDetail.tsx`). Verified in the browser against a mock API (upload, 409 shown, Retry clicked, message gone); the web package passes lint, typecheck and its 23 tests, and the web image was rebuilt and restarted on the real stack. I did not re-trigger a second v2-style extraction on the real stack to avoid more live calls and data churn.
+2. **The provider is flaky right now.** Out of the first eight extraction calls, five failed with HTTP 503 and one timed out after 45 s. The retry and backoff paths coped, but a real user would see "Waiting to be extracted" and a last error for a while. The per-call log line made this easy to read. If it keeps happening, consider a different model id or the OpenRouter alternative.
+3. For the README: retries are visible in the UI (queued with the last error), a failed run shows Retry, and v2 carry-over worked end to end on the real stack.
 
 ## Manual click-through checklist (run after `docker compose up`)
 
@@ -85,3 +95,30 @@ Open http://localhost:8080.
 5. Dependencies added to `apps/web` only: react, react-dom, vite, @vitejs/plugin-react, tailwindcss, @tailwindcss/vite, @types/react, @types/react-dom (all pinned exactly). Nothing else.
 6. Port 8080 was free when I checked; change the mapping in `docker-compose.yml` if it clashes.
 7. For the README (Phase 5): note that nginx proxies `/api` with the prefix stripped, and that the UI polls every 2 seconds only while something is queued or extracting.
+
+## 4b polish (visual pass, apps/web only)
+
+A visual restyle with no API, polling, review-logic or validation changes. Screenshots (real stack on :8080 unless marked "mock") were taken at 1280 px and 390 px wide.
+
+- **Tokens** (`index.css`, CSS variables through Tailwind's `@theme`): warm off-white page `#F7F6F1`, grey card `#EFEEE9` with white inner panels, charcoal ink `#1B1B1F`, muted text, one blue accent `#3B6FF6` (focus ring, selection) with a darker `#2A55CC` for accent text, black pill primary buttons, muted semantic pills (green approved/carried over, amber pending, blue corrected, red failed, grey neutral). System font stack only; no external fonts, CDN or remote assets. Heading tracking is tighter.
+- **List**: "Review queue" eyebrow, "Documents" title, subtitle "N of M need your attention". Each card is one link with a segmented progress bar (zero segments hidden) and one sentence ("2 to review, 3 carried over", or "All reviewed, ..."). The orange left bar is gone. The extraction chip appears only when the document is not extracted (Queued, Extracting with a spinner, Failed plus "Open to retry" and the last error). Counts come from the API's progress buckets.
+- **Upload**: dashed dropzone-style card (no drag-and-drop added), labelled type, title and a styled file picker that keeps the real input and shows the chosen file name (long names wrap), black pill Upload, inline error text.
+- **Detail**: version selector is now a segmented control (radio group; shows "current" and a status word for versions that are not extracted); older versions get a calm grey read-only notice. A tinted summary card carries the banner message, Retry (black pill) and the same segmented bar with a text legend (derived from the version's own values). Field cards: small muted field label (a real button, so keyboard users can select a field), status pill, large value and secondary "Previous: ..." / "Carried over from vN" text in a white panel, the source quote in a second white panel with the extracted value highlighted, and Approve (black pill) / Correct quiet pills; gaps keep their reason in a prominent amber box with Confirm missing / Enter value.
+- **Accessibility**: AA contrast (the check I ran is below), one visible focus ring for everything focusable (also on the file picker), real buttons, a skip link, status always spelled out in words next to any colour, `prefers-reduced-motion` honoured in CSS and for scrolling, long text wraps instead of overflowing.
+- **Pure helpers added** (`lib/visual.ts`, 8 new unit tests; existing tests unchanged): segment list, plain sentence, counts from values, quote split around the raw value, field label.
+
+Contrast (WCAG ratios, text needs 4.5, non-text 3): ink on page 15.9, on surface 14.8, on white 17.2; muted on page 6.2, on surface 5.8, on white 6.7; white on the primary pill 17.2; accent text on page 5.9; every pill 6.4 to 7.4; ink on the highlight 13.9; focus ring vs page 4.05 and vs card 3.77.
+
+Two small behaviour-adjacent edits, both for the reduced-motion and mobile requirements: the text panel now scrolls the highlighted quote inside its own box instead of scrolling the whole page (so tapping a card on a phone no longer jumps away from it), and a selected card shows "Highlighted in the document text" plus, on small screens only, a "Jump to text" button.
+
+Checks on the real stack:
+- Clicking a field still highlights its evidence in the document text (mouse and keyboard: Tab to the field label, Enter, the panel shows the marked quote); on a phone the selected card says so and "Jump to text" scrolls to the highlighted quote.
+- The red 409 message still clears on a status change (checked on the Vite dev server against a mock API: blocked upload shows the message, Retry moves the status, the message disappears; the same code runs in the real bundle).
+- Upload errors on the real stack: non-PDF (415 "File content is not a PDF") and over 10 MB (413 "File exceeds the 10 MB limit"), at both widths with a very long file name.
+- No horizontal scroll at 390 px (document width equals the viewport on the list and the detail page).
+- Failed, retried and extracting states were captured against the mock API, not the real stack, so no junk document was added to your data; the real stack's v2 invoice (2 pending, 3 carried over) is in the real-stack shots.
+- Gate: `pnpm turbo run build lint typecheck test` 24/24 (web unit tests 31, was 23); `pnpm test:integration` db 19, worker 39, api 31, unchanged; web image rebuilt and serving on :8080.
+
+Not verified: a screen reader, a real phone, and an OS-level reduced-motion setting (the rule is in the built CSS and the scroll code reads the same media query). The attached Lomi reference image was not visible to me, so the look follows your written direction only.
+
+**4b fix (stale 409):** the blocked-upload message is now derived at render time (shown only while the last attempt was blocked AND the current version is queued or extracting, then dropped for good once the version leaves that state), so it can no longer appear beside "Extraction failed" (a reviewer caught this in the first mobile-06 screenshot); logic in `lib/upload-notice.ts` with 11 unit tests for the four transitions, and re-verified in the browser against the mock API.

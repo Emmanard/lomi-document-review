@@ -22,14 +22,24 @@ export function App() {
     window.location.hash = `#/doc/${encodeURIComponent(id)}`;
   };
 
+  const width = route.name === "doc" ? "max-w-7xl" : "max-w-3xl";
+
   return (
     <div className="min-h-screen">
-      <nav className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center px-4 py-3">
-          <a href="#/" className="text-lg font-bold">Document review</a>
+      <a
+        href="#main"
+        className="sr-only rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-10"
+      >
+        Skip to content
+      </a>
+      <nav className="border-b border-line">
+        <div className={`mx-auto flex ${width} items-center px-4 py-3 sm:px-6`}>
+          <a href="#/" className="rounded text-base font-semibold tracking-tight">
+            Document review
+          </a>
         </div>
       </nav>
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main id="main" tabIndex={-1} className={`mx-auto ${width} px-4 py-6 sm:px-6 sm:py-8`}>
         {route.name === "doc" ? <DocumentDetail key={route.id} id={route.id} /> : <DocumentList onOpen={open} />}
       </main>
     </div>

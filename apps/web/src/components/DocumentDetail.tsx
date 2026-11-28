@@ -1,27 +1,33 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewRequest } from "@lomi/shared";
 import { api, errorText } from "../api";
 import { useResource } from "../hooks";
 import { bannerFor, type BannerTone } from "../lib/banner";
 import { runStatusLabel } from "../lib/labels";
 import { shouldPollDetail } from "../lib/poll";
+import { noticeFromError, settleUploadNotice, visibleUploadNotice, type UploadNotice } from "../lib/upload-notice";
 import { sortValues } from "../lib/sort";
+import { countsFromValues, progressSentence } from "../lib/visual";
+import { BTN_PRIMARY, BTN_QUIET, EYEBROW } from "../ui";
+import { ProgressBar, ProgressLegend } from "./ProgressBar";
 import { StatusChip } from "./StatusChip";
 import { TextPanel } from "./TextPanel";
 import { ValueCard } from "./ValueCard";
 
 const TONE: Record<BannerTone, string> = {
-  attention: "border-amber-300 bg-amber-50 text-amber-900",
-  error: "border-red-300 bg-red-50 text-red-900",
-  busy: "border-blue-300 bg-blue-50 text-blue-900",
-  ok: "border-emerald-300 bg-emerald-50 text-emerald-900",
+  attention: "bg-warn-bg text-warn-ink",
+  error: "bg-bad-bg text-bad-ink",
+  busy: "bg-info-bg text-info-ink",
+  ok: "bg-ok-bg text-ok-ink",
 };
+
+const TYPE_NAME = { invoice: "Invoice", lease: "Lease", market_report: "Market report" } as const;
 
 export function DocumentDetail({ id }: { id: string }) {
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<UploadNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -31,18 +37,32 @@ export function DocumentDetail({ id }: { id: string }) {
     shouldPollDetail,
   );
 
+  // The blocked-upload message is derived at render time: it is shown only while the current
+  // version is queued or extracting. The effect then drops a spent notice for good, so a later
+  // retry (failed -> extracting) cannot bring it back. Only a new blocked attempt shows it again.
+  const currentStatus = d?.versions.find((v) => v.number === d.currentVersion)?.status ?? null;
+  const shownNotice = visibleUploadNotice(uploadNotice, currentStatus);
+  useEffect(() => {
+    setUploadNotice((n) => settleUploadNotice(n, currentStatus));
+  }, [d, currentStatus]);
+
   const values = useMemo(() => (d ? sortValues(d.values) : []), [d]);
+  const counts = useMemo(() => countsFromValues(d?.values ?? []), [d]);
   const selected = d?.values.find((v) => v.id === selectedId) ?? null;
 
   if (error && !d) {
     return (
       <div className="space-y-3">
-        <a href="#/" className="text-sm text-slate-600 underline">All documents</a>
-        <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>
+        <a href="#/" className="text-sm font-medium text-accent-ink hover:underline">
+          ← All documents
+        </a>
+        <p role="alert" className="rounded-panel bg-bad-bg p-3 text-sm text-bad-ink">
+          {error}
+        </p>
       </div>
     );
   }
-  if (!d) return <p className="text-slate-500">{loading ? "Loading..." : ""}</p>;
+  if (!d) return <p className="text-muted">{loading ? "Loading..." : ""}</p>;
 
   const readOnly = d.version.number !== d.currentVersion;
   const banner = bannerFor(d);
@@ -66,74 +86,104 @@ export function DocumentDetail({ id }: { id: string }) {
   };
 
   const upload = async (file: File): Promise<void> => {
-    setUploadError(null);
+    setUploadNotice(null);
     try {
       await api.uploadVersion(id, file);
       setVersion(undefined); // jump to the new current version
       setSelectedId(null);
       reload();
     } catch (e) {
-      setUploadError(errorText(e)); // for example the 409 while the current version is extracting
+      const notice = noticeFromError(e); // for example the 409 while the current version is extracting
+      setUploadNotice(notice);
+      if (notice.blocked) reload(); // refresh the status so the view agrees with the server
     } finally {
       if (fileRef.current) fileRef.current.value = "";
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <a href="#/" className="text-sm text-slate-600 underline">All documents</a>
+  const chooseVersion = (n: number): void => {
+    setVersion(n === d.currentVersion ? undefined : n);
+    setSelectedId(null);
+  };
 
-      <header className="flex flex-wrap items-center justify-between gap-3">
+  return (
+    <div className="space-y-6">
+      <a href="#/" className="inline-block text-sm font-medium text-accent-ink hover:underline">
+        ← All documents
+      </a>
+
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold">{d.title}</h1>
-          <p className="text-sm text-slate-500">{d.type.replace("_", " ")} · {d.id}</p>
+          <span className={EYEBROW}>{TYPE_NAME[d.type]}</span>
+          <h1 className="mt-2 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{d.title}</h1>
+          <p className="mt-1 break-all text-sm text-muted">{d.id}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <StatusChip status={d.version.status} />
-          <label className="text-sm">
-            <span className="sr-only">Version</span>
-            <select
-              value={d.version.number}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setVersion(n === d.currentVersion ? undefined : n);
-                setSelectedId(null);
-              }}
-              className="rounded border border-slate-300 bg-white px-2 py-1.5"
-            >
-              {[...d.versions].reverse().map((v) => (
-                <option key={v.number} value={v.number}>
-                  v{v.number}{v.number === d.currentVersion ? " (current)" : ""} · {runStatusLabel(v.status)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {d.version.status !== "extracted" ? <StatusChip status={d.version.status} /> : null}
+          <div role="radiogroup" aria-label="Version" className="inline-flex flex-wrap gap-1 rounded-full bg-surface p-1">
+            {d.versions.map((v) => {
+              const on = v.number === d.version.number;
+              return (
+                <button
+                  key={v.number}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => chooseVersion(v.number)}
+                  className={`min-h-9 rounded-full px-3 py-1 text-sm font-semibold ${
+                    on ? "bg-panel text-ink shadow-sm" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  v{v.number}
+                  {v.number === d.currentVersion ? <span className="ml-1 text-xs font-medium">current</span> : null}
+                  {v.status !== "extracted" ? <span className="ml-1 text-xs font-medium">· {runStatusLabel(v.status)}</span> : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </header>
 
       {readOnly ? (
-        <p className="rounded border border-slate-300 bg-slate-100 p-3 text-sm text-slate-700">
-          You are viewing version {d.version.number}, an older version. It is read-only.{" "}
-          <button className="font-semibold underline" onClick={() => { setVersion(undefined); setSelectedId(null); }}>
+        <p className="rounded-panel bg-neutral-bg p-3 text-sm text-neutral-ink">
+          Viewing version {d.version.number}, an older version, read-only.{" "}
+          <button
+            className="rounded font-semibold underline"
+            onClick={() => {
+              setVersion(undefined);
+              setSelectedId(null);
+            }}
+          >
             Go to the current version (v{d.currentVersion})
           </button>
         </p>
       ) : null}
 
-      <div className={`rounded-lg border p-4 ${TONE[banner.tone]}`}>
+      <section aria-label="Review summary" className={`rounded-card p-4 sm:p-5 ${TONE[banner.tone]}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-lg font-bold">{banner.text}</p>
-            {banner.detail ? <p className="mt-1 text-sm">{banner.detail}</p> : null}
+          <div className="min-w-0">
+            <p className="text-xl font-semibold tracking-tight">{banner.text}</p>
+            {banner.detail ? <p className="mt-1 break-words text-sm">{banner.detail}</p> : null}
           </div>
           {banner.showRetry ? (
-            <button disabled={busy} onClick={() => void retry()} className="rounded bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">
+            <button disabled={busy} onClick={() => void retry()} className={BTN_PRIMARY}>
               Retry
             </button>
           ) : null}
         </div>
-        {actionError ? <p role="alert" className="mt-2 text-sm font-medium">{actionError}</p> : null}
-      </div>
+        {counts.total > 0 ? (
+          <div className="mt-4 space-y-2">
+            <ProgressBar counts={counts} status={d.version.status} />
+            <ProgressLegend counts={counts} />
+            <span className="sr-only">{progressSentence(counts, d.version.status)}</span>
+          </div>
+        ) : null}
+        {actionError ? (
+          <p role="alert" className="mt-2 text-sm font-medium">
+            {actionError}
+          </p>
+        ) : null}
+      </section>
 
       <div className="flex flex-wrap items-center gap-3">
         <input
@@ -146,16 +196,20 @@ export function DocumentDetail({ id }: { id: string }) {
             if (f) void upload(f);
           }}
         />
-        <button onClick={() => fileRef.current?.click()} className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-100">
+        <button onClick={() => fileRef.current?.click()} className={BTN_QUIET}>
           Upload new version
         </button>
-        {uploadError ? <p role="alert" className="text-sm font-medium text-red-700">{uploadError}</p> : null}
+        {shownNotice ? (
+          <p role="alert" className="min-w-0 break-words text-sm font-medium text-bad-ink">
+            {shownNotice.message}
+          </p>
+        ) : null}
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-3">
           {values.length === 0 ? (
-            <p className="rounded border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+            <p className="rounded-card bg-surface p-6 text-center text-sm text-muted">
               {d.version.status === "failed" ? "No values were extracted." : "Values appear here when extraction finishes."}
             </p>
           ) : null}

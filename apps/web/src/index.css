@@ -1,1 +1,89 @@
 @import "tailwindcss";
+
+/*
+ * Design tokens. Everything visual flows from these variables (Tailwind generates
+ * bg-page, text-ink, bg-surface, ... from the --color-* entries).
+ * Contrast notes (WCAG AA, text >= 4.5:1): ink on page 15:1, muted on surface 5.6:1,
+ * every pill below pairs a dark ink with its pale tint at >= 6:1, white on ink 16:1.
+ */
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-page: #f7f6f1; /* warm off-white page */
+  --color-surface: #efeee9; /* soft grey card */
+  --color-panel: #ffffff; /* inner panels for values and evidence */
+  --color-ink: #1b1b1f; /* charcoal text and primary pill */
+  --color-muted: #5b5b63; /* secondary text */
+  --color-line: #dedcd3; /* hairlines and quiet pill borders */
+  --color-accent: #3b6ff6; /* focus rings, selection, links */
+  --color-accent-ink: #2a55cc; /* accent when used as text */
+
+  /* Semantic pills: pale tint + dark ink. Status is also always spelled out in words. */
+  --color-ok-bg: #e0efe3;
+  --color-ok-ink: #1f5a31;
+  --color-warn-bg: #f6e9c8;
+  --color-warn-ink: #774900;
+  --color-info-bg: #e0e8fd;
+  --color-info-ink: #20459f;
+  --color-bad-bg: #f7dedb;
+  --color-bad-ink: #8a1f16;
+  --color-neutral-bg: #e4e3dc;
+  --color-neutral-ink: #45454c;
+
+  /* Progress bar segments */
+  --color-seg-pending: #d9a22b;
+  --color-seg-approved: #3f8f5a;
+  --color-seg-corrected: #3b6ff6;
+  --color-seg-carried: #a7d3b2;
+  --color-mark: #fbe7a1; /* highlighted evidence */
+
+  --radius-card: 1rem;
+  --radius-panel: 0.75rem;
+  --shadow-lift: 0 6px 20px rgb(27 27 31 / 0.08);
+}
+
+html {
+  font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+
+/* One focus treatment for everything keyboard-reachable. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 25%, white);
+}
+
+/* Motion is optional: honour the user's preference. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A styled file picker keeps the real input (screen-reader and keyboard accessible) and shows its focus on the label. */
+.file-pick:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

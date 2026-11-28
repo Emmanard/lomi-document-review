@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { DocumentType } from "@lomi/shared";
 import { api, errorText } from "../api";
 import { DOCUMENT_TYPES } from "../types";
+import { BTN_PRIMARY, BTN_QUIET, EYEBROW, INPUT, LABEL } from "../ui";
 
 const TYPE_LABEL: Record<DocumentType, string> = {
   invoice: "Invoice",
@@ -14,6 +15,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const submit = async (e: React.FormEvent): Promise<void> => {
@@ -28,6 +30,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
     try {
       const res = await api.uploadDocument(type, file, title);
       setTitle("");
+      setFileName(null);
       if (fileRef.current) fileRef.current.value = "";
       onUploaded(res.documentId);
     } catch (err) {
@@ -38,30 +41,64 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
   };
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="rounded-lg border border-slate-200 bg-white p-4">
-      <h2 className="mb-3 text-sm font-semibold text-slate-700">Upload a document</h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
-          <span className="mb-1 block text-slate-600">Type</span>
-          <select value={type} onChange={(e) => setType(e.target.value as DocumentType)} className="rounded border border-slate-300 bg-white px-2 py-1.5">
-            {DOCUMENT_TYPES.map((t) => (
-              <option key={t} value={t}>{TYPE_LABEL[t]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-slate-600">Title (optional)</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-56 rounded border border-slate-300 px-2 py-1.5" />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block text-slate-600">PDF file</span>
-          <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="text-sm" />
-        </label>
-        <button disabled={busy} className="rounded bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50">
-          {busy ? "Uploading..." : "Upload"}
-        </button>
-      </div>
-      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
-    </form>
+    <section aria-labelledby="upload-heading">
+      <span className={EYEBROW}>Upload</span>
+      <h2 id="upload-heading" className="mt-2 text-xl font-semibold tracking-tight">
+        Add a document
+      </h2>
+      <form
+        onSubmit={(e) => void submit(e)}
+        className="mt-3 rounded-card border-2 border-dashed border-line bg-surface/60 p-4 sm:p-5"
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="upload-type" className={LABEL}>
+              Type
+            </label>
+            <select id="upload-type" value={type} onChange={(e) => setType(e.target.value as DocumentType)} className={INPUT}>
+              {DOCUMENT_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {TYPE_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="upload-title" className={LABEL}>
+              Title (optional)
+            </label>
+            <input id="upload-title" value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} />
+          </div>
+          <div className="sm:col-span-2">
+            <span className={LABEL}>PDF file</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className={`file-pick cursor-pointer ${BTN_QUIET}`}>
+                Choose PDF
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="sr-only"
+                  onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
+                />
+              </label>
+              <span className="min-w-0 break-all text-sm text-muted" aria-live="polite">
+                {fileName ?? "No file chosen"}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button disabled={busy} className={BTN_PRIMARY}>
+            {busy ? "Uploading..." : "Upload"}
+          </button>
+          {error ? (
+            <p role="alert" className="min-w-0 break-words text-sm font-medium text-bad-ink">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </form>
+    </section>
   );
 }
