@@ -7,9 +7,13 @@ The original brief is in [docs/ASSIGNMENT.md](docs/ASSIGNMENT.md). Per-phase not
 ## Run it
 
 ```bash
-cp .env.example .env          # then set LLM_API_KEY and LLM_MODEL in .env
+cp .env.example .env          # then put your key on the LLM_API_KEY line (see below)
 docker compose up -d --build
 ```
+
+Open `.env` and type your provider key directly after `LLM_API_KEY=`, with nothing after it (no space and no comment: Compose reads everything after the `=` as the value). `LLM_MODEL` is preset to the model id used in the live tests against Google's endpoint; change it only for another provider.
+
+Then open [http://localhost:8080](http://localhost:8080) in a browser.
 
 Compose starts Postgres, Redis, a one-shot `migrate` (migrations plus an idempotent seed of version 1 of the three sample documents), the API (`:3000`), the worker and the web UI (`:8080`, nginx proxying `/api` to the API).
 
@@ -22,28 +26,38 @@ What to click first:
 
 **With a key set, `docker compose up` calls the provider for the three seeded documents** (a handful of requests). With no key they show *Failed* with a clear configuration message and a Retry button; set the key and run `docker compose up -d` again and the worker requeues them at boot.
 
+**If a provider rejected an earlier key** (the documents show *Failed* with a provider error such as "Please pass a valid API key", not the configuration message), fix `.env`, run `docker compose up -d`, then press **Retry** on each failed document. The boot requeue only covers a missing key.
+
 ### Other providers
 
-The adapter speaks the OpenAI chat-completions format, so changing provider is three variables:
+The extraction adapter uses the OpenAI chat-completions format. Google is the default provider and the only provider tested live.
 
 ```bash
-# Google's OpenAI-compatible endpoint (the default; the only provider tested live)
+# Google (default; the model id used in the live tests)
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
-LLM_MODEL=<a Gemini model id from Google AI Studio>
-LLM_API_KEY=<your Google AI Studio key>
+LLM_MODEL=gemini-4-hydrogen
+LLM_API_KEY=your-google-key
 
 # OpenRouter
-LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_MODEL=<a model id from OpenRouter's model list>
-LLM_API_KEY=<your OpenRouter key>
+# LLM_BASE_URL=https://openrouter.ai/api/v1
+# LLM_MODEL=openrouter-model-id
+# LLM_API_KEY=your-openrouter-key
+
+# OpenAI
+# LLM_BASE_URL=https://api.openai.com/v1
+# LLM_MODEL=openai-model-id
+# LLM_API_KEY=your-openai-key
 ```
 
-**What was tested live:** Google's endpoint only (`pnpm e2e:live` and the seeded documents through `docker compose up`). **OpenRouter, OpenAI's own API and other OpenAI-compatible endpoints should work through the same three variables, but they were not tested live.** What is tested, with mocked provider responses and a local mock server, is how the adapter copes with providers that differ:
+The adapter supports providers with different levels of structured-output compatibility. It first tries JSON Schema mode, falls back to JSON mode if the provider rejects it, and then falls back to a plain-text request if JSON mode is also unsupported. The supported response format is remembered for the lifetime of the provider instance.
 
-- It asks for a JSON-schema response format. If the provider rejects that it steps down to JSON mode, and if that is rejected too it sends no `response_format` and asks for JSON in the prompt. Each discovery is remembered for the process. It sends temperature 0 and retries without it if the provider rejects it.
-- A provider that ignores `response_format` and answers with prose, a fenced code block or reasoning tags is accepted: the JSON is extracted from the text and then validated with zod.
-- An empty answer, a truncated one or a provider error is retried like any transient failure; a refusal or a content-filtered answer fails the run at once with a clear message.
-- Whatever the provider, every answer is then checked against the document (the four checks below), so a weaker or differently behaved model produces gaps, never unverified values.
+Temperature is set to `0` where supported. If a provider rejects the temperature parameter, the adapter retries without it.
+
+Responses are parsed defensively: JSON can be extracted from plain prose or fenced code blocks, and surrounding reasoning tags are handled. Provider refusals and content-filter responses are treated as permanent failures. Empty, malformed, truncated, or transient provider responses are handled according to the retry policy.
+
+Regardless of response format, every result is validated with zod and checked against the source document. A structured response is never trusted just because the provider returned valid JSON. See [Hallucination defense](#hallucination-defense).
+
+OpenRouter, OpenAI's own API and other OpenAI-compatible endpoints are expected to work, but have not been tested live.
 
 ### Develop and test
 
@@ -58,7 +72,7 @@ pnpm e2e:live                                   # real provider on the fixtures;
 
 ## Layout
 
-```
+```text
 apps/api         Express: uploads, reads, reviews, retry
 apps/worker      BullMQ consumer, reconciler, extraction runner (its own process)
 apps/web         React + Vite + Tailwind (types only from shared)
@@ -123,6 +137,7 @@ Missing fields become gaps ("Not returned by the model."), unknown fields are dr
 ## Cut, and next
 
 Cut: authentication, deployment, OCR (scanned PDFs fail with a clear message), pagination, object storage, SSE.
+
 Next: auth and per-user reviews; a worker pool with a lease-aware boot sweep; a "supersede" option for uploads; narrowing the highlight to the value inside a wide quote; per-run observability (metrics and alerts on stuck leases, a debug view of `llm_calls`); a real delete for documents.
 
 ## At 10,000 documents

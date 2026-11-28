@@ -45,15 +45,18 @@ Boundaries: `extraction` has no knowledge of Prisma or BullMQ and is fully unit-
 
 turbo.json must define real tasks: `build` (dependsOn `^build`, outputs `dist/**`), `lint`, `typecheck`, `test` (unit tests, no infra needed), `test:integration` (needs Postgres and Redis). Root scripts call turbo. `pnpm turbo run build lint typecheck test` must pass from a clean clone.
 
-## 3. Environment variables (document in `.env.example`, placeholders only)
+## 3. Environment variables (document in `.env.example`, placeholders only; comments on their own lines, never after a value)
 
 ```
 DATABASE_URL=postgresql://postgres:postgres@postgres:5432/docreview
 REDIS_URL=redis://redis:6379
-LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/   # default: Google's OpenAI-compatible endpoint
+# default: Google's OpenAI-compatible endpoint
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 # alternative: LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_MODEL=<set to a current Gemini flash model id from the provider's model list>
-LLM_API_KEY=            # empty by default
+# the model id used in the live tests against Google's endpoint
+LLM_MODEL=gemini-4-hydrogen
+# empty by default; the value is everything after "=", so never put a comment on the same line
+LLM_API_KEY=
 LLM_TIMEOUT_MS=45000
 LEASE_SECONDS=60
 HEARTBEAT_SECONDS=15
