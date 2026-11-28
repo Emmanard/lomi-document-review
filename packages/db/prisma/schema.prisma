@@ -1,0 +1,141 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DocumentType {
+  invoice
+  lease
+  market_report
+
+  @@map("document_type")
+}
+
+enum RunStatus {
+  queued
+  extracting
+  extracted
+  failed
+
+  @@map("run_status")
+}
+
+enum ReviewAction {
+  approved
+  corrected
+
+  @@map("review_action")
+}
+
+model Document {
+  id               String       @id
+  type             DocumentType
+  title            String
+  currentVersionId String?      @unique @map("current_version_id") @db.Uuid
+  createdAt        DateTime     @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(6)
+
+  versions       DocumentVersion[] @relation("VersionDocument")
+  currentVersion DocumentVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId    String   @map("document_id")
+  versionNumber Int      @map("version_number")
+  filename      String
+  pdf           Bytes
+  parsedText    String?  @map("parsed_text")
+  createdAt     DateTime @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(6)
+
+  document  Document         @relation("VersionDocument", fields: [documentId], references: [id])
+  currentOf Document?        @relation("CurrentVersion")
+  run       ExtractionRun?
+  values    ExtractedValue[]
+
+  @@unique([documentId, versionNumber])
+  @@map("document_versions")
+}
+
+model ExtractionRun {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionId      String    @unique @map("version_id") @db.Uuid
+  status         RunStatus @default(queued)
+  attempt        Int       @default(0)
+  attemptLimit   Int       @default(3) @map("attempt_limit")
+  availableAt    DateTime  @default(dbgenerated("now()")) @map("available_at") @db.Timestamptz(6)
+  workerId       String?   @map("worker_id")
+  leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(6)
+  lastError      String?   @map("last_error")
+  startedAt      DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(6)
+
+  version  DocumentVersion @relation(fields: [versionId], references: [id])
+  llmCalls LlmCall[]
+
+  @@index([status, availableAt])
+  @@map("extraction_runs")
+}
+
+model LlmCall {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId       String    @map("run_id") @db.Uuid
+  attempt     Int
+  model       String
+  prompt      String
+  rawResponse String?   @map("raw_response")
+  error       String?
+  startedAt   DateTime  @map("started_at") @db.Timestamptz(6)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  run ExtractionRun @relation(fields: [runId], references: [id])
+
+  @@index([runId])
+  @@map("llm_calls")
+}
+
+model ExtractedValue {
+  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionId       String  @map("version_id") @db.Uuid
+  field           String
+  fieldType       String  @map("field_type")
+  rawValue        String? @map("raw_value")
+  value           String?
+  evidence        String?
+  evidenceStart   Int?    @map("evidence_start")
+  evidenceEnd     Int?    @map("evidence_end")
+  gapReason       String? @map("gap_reason")
+  previousValueId String? @map("previous_value_id") @db.Uuid
+
+  version    DocumentVersion  @relation(fields: [versionId], references: [id])
+  previous   ExtractedValue?  @relation("ValueHistory", fields: [previousValueId], references: [id])
+  successors ExtractedValue[] @relation("ValueHistory")
+  reviews    Review[]
+
+  @@unique([versionId, field])
+  @@map("extracted_values")
+}
+
+model Review {
+  id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  valueId             String       @map("value_id") @db.Uuid
+  action              ReviewAction
+  correctedValue      String?      @map("corrected_value")
+  note                String?
+  carriedFromReviewId String?      @map("carried_from_review_id") @db.Uuid
+  createdAt           DateTime     @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(6)
+
+  value       ExtractedValue @relation(fields: [valueId], references: [id])
+  carriedFrom Review?        @relation("ReviewCarry", fields: [carriedFromReviewId], references: [id])
+  carriedTo   Review[]       @relation("ReviewCarry")
+
+  @@index([valueId, createdAt, id])
+  @@map("reviews")
+}

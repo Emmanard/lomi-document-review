@@ -4,13 +4,17 @@
   "version": "0.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "test:integration": "turbo run test:integration"
+    "test:integration": "turbo run test:integration --concurrency=1",
+    "e2e:live": "turbo run build --filter=@lomi/extraction... && node scripts/e2e-live.ts",
+    "typecheck:scripts": "tsc -p scripts/tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

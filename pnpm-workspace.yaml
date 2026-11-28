@@ -1,6 +1,11 @@
 packages:
   - "apps/*"
   - "packages/*"
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  msgpackr-extract: true
+  prisma: true
 minimumReleaseAgeExclude:
   - "@eslint/config-array@0.23.7"
   - eslint@10.16.0
