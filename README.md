@@ -1,4 +1,4 @@
-# Document review
+# Dock Review
 
 PDFs go in, an LLM extracts structured values, and a person reviews every value against the exact passage it came from. When a document is revised, reviews whose evidence did not change are carried over.
 
@@ -133,6 +133,14 @@ The model's output is never trusted. Per field, in order, any failure becomes a 
 4. A deterministic normalizer (string, date, money, number, percent; money without floating point) applied to the raw value must equal the model's normalized value. Otherwise: "Value could not be verified."
 
 Missing fields become gaps ("Not returned by the model."), unknown fields are dropped, duplicates keep the first. Evidence is validated against, and the review UI shows, the text of that exact version, including after later versions exist.
+
+## How this was built
+
+I worked out the design (architecture, schema, coordination model, carry-over rules) in deliberation with two AI agents, and made the calls where they disagreed. A coding agent then implemented it in phases against the written spec in [AGENTS.md](AGENTS.md). I reviewed each phase's report, tests and screenshots before moving on, and that review caught real problems: a contradictory upload message (from a screenshot) and a broken `.env.example` (from a clean-clone test). A final visual restyle was done in a separate coding session.
+
+Both sessions are in this gist: <https://gist.github.com/Emmanard/20278121384c00330473ff24953ff716>. Emails and an account identifier were replaced with `[email]` and `[REDACTED_ORG]`, and embedded screenshots were removed.
+
+**Interface.** It borrows Lomi's palette and type direction, and the logo mark is adapted from Lomi's own mascot as a nod to the team. The name, layout and components are my own design direction. The UI loads one web font from Google Fonts and falls back to system fonts offline.
 
 ## Cut, and next
 
