@@ -16,7 +16,7 @@ export function ProgressBar({ counts, status }: { counts: ProgressCounts; status
     <div
       role="img"
       aria-label={progressText(counts, status)}
-      className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-neutral-bg"
+      className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-neutral-bg"
     >
       {segments.map((s) => (
         <span key={s.key} className={`h-full ${SEGMENT_BG[s.key]}`} style={{ flexGrow: s.count, flexBasis: 0 }} />

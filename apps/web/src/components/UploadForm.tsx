@@ -45,12 +45,12 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
   return (
     <section aria-labelledby="upload-heading">
       <span className={EYEBROW}>Upload</span>
-      <h2 id="upload-heading" className="mt-2 text-xl font-semibold tracking-tight">
+      <h2 id="upload-heading" className="mt-3 text-2xl font-semibold tracking-tight">
         Add a document
       </h2>
       <form
         onSubmit={(e) => void submit(e)}
-        className="mt-3 rounded-card border-2 border-dashed border-line bg-surface/60 p-4 sm:p-5"
+        className="mt-4 rounded-card border-2 border-dashed border-ink/20 bg-surface/70 p-5 sm:p-6"
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

@@ -110,19 +110,19 @@ export function DocumentDetail({ id }: { id: string }) {
 
   return (
     <div className="space-y-6">
-      <a href="#/" className="inline-block text-sm font-medium text-accent-ink hover:underline">
+      <a href="#/" className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-3 py-1 text-sm font-medium text-accent-ink hover:border-ink/30">
         ← All documents
       </a>
 
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <span className={EYEBROW}>{TYPE_NAME[d.type]}</span>
-          <h1 className="mt-2 break-words text-3xl font-semibold tracking-tight sm:text-4xl">{d.title}</h1>
-          <p className="mt-1 break-all text-sm text-muted">{d.id}</p>
+          <h1 className="mt-3 break-words text-3xl font-semibold tracking-tight sm:text-5xl">{d.title}</h1>
+          <p className="mt-1 break-all font-mono text-xs text-muted">{d.id}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <StatusChip status={d.version.status} />
-          <div role="radiogroup" aria-label="Version" className="inline-flex flex-wrap gap-1 rounded-full bg-surface p-1">
+          <div role="radiogroup" aria-label="Version" className="inline-flex flex-wrap gap-1 rounded-full border border-line bg-surface p-1">
             {d.versions.map((v) => {
               const on = v.number === d.version.number;
               return (
@@ -133,7 +133,7 @@ export function DocumentDetail({ id }: { id: string }) {
                   aria-checked={on}
                   onClick={() => chooseVersion(v.number)}
                   className={`min-h-9 rounded-full px-3 py-1 text-sm font-semibold ${
-                    on ? "bg-panel text-ink shadow-sm" : "text-muted hover:text-ink"
+                    on ? "bg-ink text-white shadow-sm" : "text-muted hover:text-ink"
                   }`}
                 >
                   v{v.number}
@@ -161,10 +161,10 @@ export function DocumentDetail({ id }: { id: string }) {
         </p>
       ) : null}
 
-      <section aria-label="Review summary" className={`rounded-card p-4 sm:p-5 ${TONE[banner.tone]}`}>
+      <section aria-label="Review summary" className={`rounded-card p-5 sm:p-6 ${TONE[banner.tone]}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0" role={banner.tone === "error" ? "alert" : "status"}>
-            <p className="text-xl font-semibold tracking-tight">{banner.text}</p>
+            <p className="text-2xl font-semibold tracking-tight">{banner.text}</p>
             {banner.message ? <ErrorMessage message={banner.message} className="mt-1 break-words text-sm" /> : null}
           </div>
           {banner.showRetry ? (

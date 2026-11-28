@@ -7,40 +7,41 @@
  * every pill below pairs a dark ink with its pale tint at >= 6:1, white on ink 16:1.
  */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --color-page: #f7f6f1; /* warm off-white page */
-  --color-surface: #efeee9; /* soft grey card */
+  /* Lomi Labs palette: warm off-white page, soft grey cards, Lomi blue accent, near-black ink. */
+  --color-page: #f5f4ef;
+  --color-surface: #ebeae5; /* soft grey card, like the feature cards on the Lomi site */
   --color-panel: #ffffff; /* inner panels for values and evidence */
-  --color-ink: #1b1b1f; /* charcoal text and primary pill */
-  --color-muted: #5b5b63; /* secondary text */
-  --color-line: #dedcd3; /* hairlines and quiet pill borders */
-  --color-accent: #3b6ff6; /* focus rings, selection, links */
-  --color-accent-ink: #2a55cc; /* accent when used as text */
+  --color-ink: #151619; /* near-black text and dark surfaces */
+  --color-muted: #5f6068; /* secondary text */
+  --color-line: #dddbd2; /* hairlines and quiet borders */
+  --color-accent: #3f86d9; /* Lomi blue: focus rings, selection, glow */
+  --color-accent-ink: #2a69bd; /* accent as text and primary button (white on it is 5.4:1) */
 
   /* Semantic pills: pale tint + dark ink. Status is also always spelled out in words. */
-  --color-ok-bg: #e0efe3;
-  --color-ok-ink: #1f5a31;
-  --color-warn-bg: #f6e9c8;
+  --color-ok-bg: #dcefe2;
+  --color-ok-ink: #1d5a31;
+  --color-warn-bg: #f7e8c4;
   --color-warn-ink: #774900;
-  --color-info-bg: #e0e8fd;
-  --color-info-ink: #20459f;
-  --color-bad-bg: #f7dedb;
+  --color-info-bg: #dbe9fb;
+  --color-info-ink: #1d4f93;
+  --color-bad-bg: #f8dedb;
   --color-bad-ink: #8a1f16;
-  --color-neutral-bg: #e4e3dc;
-  --color-neutral-ink: #45454c;
+  --color-neutral-bg: #e3e2db;
+  --color-neutral-ink: #45464d;
 
   /* Progress bar segments */
-  --color-seg-pending: #d9a22b;
-  --color-seg-approved: #3f8f5a;
-  --color-seg-corrected: #3b6ff6;
-  --color-seg-carried: #a7d3b2;
-  --color-mark: #fbe7a1; /* highlighted evidence */
+  --color-seg-pending: #e0a526;
+  --color-seg-approved: #3f9462;
+  --color-seg-corrected: #3f86d9;
+  --color-seg-carried: #a7d6b6;
+  --color-mark: #fbe39a; /* highlighted evidence */
 
-  --radius-card: 1rem;
-  --radius-panel: 0.75rem;
-  --shadow-lift: 0 6px 20px rgb(27 27 31 / 0.08);
+  --radius-card: 1.5rem;
+  --radius-panel: 1rem;
+  --shadow-lift: 0 10px 30px rgb(21 22 25 / 0.08);
 }
 
 html {
@@ -49,7 +50,10 @@ html {
 }
 
 body {
-  background: var(--color-page);
+  background:
+    radial-gradient(60rem 22rem at 50% -6rem, rgb(63 134 217 / 0.18), transparent 70%),
+    var(--color-page);
+  background-repeat: no-repeat;
   color: var(--color-ink);
   line-height: 1.5;
 }
@@ -57,7 +61,7 @@ body {
 h1,
 h2,
 h3 {
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 /* One focus treatment for everything keyboard-reachable. */

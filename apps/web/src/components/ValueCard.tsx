@@ -75,8 +75,8 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
   return (
     <article
       onClick={onSelect}
-      className={`cursor-pointer rounded-card bg-surface p-4 transition-shadow hover:shadow-lift sm:p-5 ${
-        selected ? "ring-2 ring-accent" : ""
+      className={`cursor-pointer rounded-card border bg-surface p-4 transition-all hover:shadow-lift sm:p-5 ${
+        selected ? "border-accent ring-2 ring-accent/40" : unresolvedGap || v.status === "pending" ? "border-seg-pending/60" : "border-transparent"
       }`}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -88,15 +88,15 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
             e.stopPropagation();
             onSelect();
           }}
-          className="rounded text-left text-sm font-semibold text-muted hover:text-ink"
+          className="rounded text-left font-mono text-xs font-medium uppercase tracking-wider text-muted hover:text-ink"
         >
           {humanField(v.field)}
         </button>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[label] ?? ""}`}>{label}</span>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${PILL[label] ?? ""}`}>{label}</span>
       </header>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="min-w-0 rounded-panel bg-panel p-4">
+        <div className="min-w-0 rounded-panel bg-panel p-4 shadow-sm">
           {unresolvedGap ? (
             <div className="rounded-panel bg-warn-bg p-3 text-warn-ink">
               <p className="text-sm font-semibold">Not found in the document</p>
@@ -104,7 +104,7 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
             </div>
           ) : (
             <>
-              <p className="break-words text-2xl font-semibold tracking-tight">
+              <p className="break-words text-2xl font-semibold tracking-tight text-ink">
                 {v.effectiveValue ?? <span className="text-muted">No value</span>}
               </p>
               {extractedShown ? <p className="mt-1 text-xs text-muted">Extracted value: {v.value}</p> : null}
@@ -118,10 +118,10 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
           {v.review?.note ? <p className="mt-2 break-words text-sm text-muted">Note: {v.review.note}</p> : null}
         </div>
 
-        <div className="min-w-0 rounded-panel bg-panel p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Source quote</p>
+        <div className="min-w-0 rounded-panel bg-panel p-4 shadow-sm">
+          <p className="font-mono text-xs uppercase tracking-wider text-muted">Source quote</p>
           {quote ? (
-            <blockquote className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
+            <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-accent/50 pl-3 text-sm leading-relaxed">
               {quote.before}
               {quote.match ? <mark className="rounded bg-mark px-0.5 text-ink">{quote.match}</mark> : null}
               {quote.after}

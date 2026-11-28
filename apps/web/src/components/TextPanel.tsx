@@ -20,9 +20,9 @@ export function TextPanel({ text, selected }: { text: string | null; selected: V
   }, [range?.start, range?.end, selected?.id]);
 
   return (
-    <section id="document-text" aria-labelledby="document-text-heading" className="rounded-card bg-surface p-4 sm:p-5">
+    <section id="document-text" aria-labelledby="document-text-heading" className="rounded-card border border-line bg-surface p-5">
       <span className={EYEBROW}>Source</span>
-      <h2 id="document-text-heading" className="mt-2 text-lg font-semibold tracking-tight">
+      <h2 id="document-text-heading" className="mt-3 text-lg font-semibold tracking-tight">
         Document text <span className="text-sm font-normal text-muted">(this version)</span>
       </h2>
       {text === null ? (
