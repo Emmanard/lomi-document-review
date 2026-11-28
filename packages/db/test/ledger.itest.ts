@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createLogger, fixturesDir } from "@lomi/shared";
+import { createLogger, fixturesDir, sleep } from "@lomi/shared";
 import {
   claimRun,
   createDocument,
@@ -9,8 +9,10 @@ import {
   failOrRetryRun,
   heartbeat,
   persistExtraction,
+  reviewValue,
   seedFixtures,
   ExtractionInProgressError,
+  VersionNotCurrentError,
   type PrismaClient,
   type ValueRow,
 } from "../src/index.js";
@@ -133,14 +135,15 @@ describe("fencing", () => {
 });
 
 describe("failure handling", () => {
-  it("requeues with backoff, then fails once the attempt limit is reached", async () => {
+  it("defaults to five attempts: requeues four times, then fails", async () => {
     const { runId } = await newDoc();
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    expect((await runRow(runId)).attemptLimit).toBe(5);
+    for (let attempt = 1; attempt <= 5; attempt++) {
       await prisma.$executeRaw`UPDATE extraction_runs SET available_at = now() WHERE id = ${runId}::uuid`;
       const claim = await claimRun(prisma, runId, "w", 60);
       expect(claim?.attempt).toBe(attempt);
       const out = await failOrRetryRun(prisma, { runId, attempt, workerId: "w", error: "boom", permanent: false, backoffSeconds: 5 });
-      expect(out).toBe(attempt < 3 ? "queued" : "failed");
+      expect(out).toBe(attempt < 5 ? "queued" : "failed");
     }
     const run = await runRow(runId);
     expect(run.status).toBe("failed");
@@ -268,5 +271,78 @@ describe("seed", () => {
     });
     expect(invoice.currentVersion?.versionNumber).toBe(1);
     expect(invoice.currentVersion?.filename).toBe("invoice-001.pdf");
+  });
+});
+
+describe("a review racing a new-version upload", () => {
+  const extractedDoc = async () => {
+    const c = await newDoc();
+    await claimRun(prisma, c.runId, "w", 60);
+    await persistExtraction(prisma, { runId: c.runId, attempt: 1, workerId: "w", versionId: c.versionId, parsedText: "t", values: values(2) });
+    const value = await prisma.extractedValue.findFirstOrThrow({ where: { versionId: c.versionId } });
+    return { ...c, valueId: value.id };
+  };
+
+  const checkOutcome = async (
+    c: { documentId: string; versionId: string; valueId: string },
+    rev: PromiseSettledResult<void>,
+    up: PromiseSettledResult<unknown>,
+  ) => {
+    expect(up.status).toBe("fulfilled"); // the upload always gets its slot
+    const reviews = await prisma.review.count({ where: { valueId: c.valueId } });
+    if (rev.status === "fulfilled") {
+      expect(reviews).toBe(1); // reviewed v1 before the new version became current
+    } else {
+      expect(rev.reason).toBeInstanceOf(VersionNotCurrentError); // never a deadlock or a 500
+      expect(reviews).toBe(0);
+    }
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id: c.documentId } });
+    expect(doc.currentVersionId).not.toBe(c.versionId);
+    expect(await prisma.documentVersion.count({ where: { documentId: c.documentId } })).toBe(2);
+    return rev.status === "fulfilled";
+  };
+
+  it("under real contention the review is either kept on v1 or rejected, and nothing else goes wrong", async () => {
+    let kept = 0;
+    const rounds = 40;
+    for (let i = 0; i < rounds; i++) {
+      const c = await extractedDoc();
+      const [rev, up] = await Promise.allSettled([
+        reviewValue(prisma, c.valueId, { action: "approved" }),
+        createVersion(prisma, c.documentId, "v2.pdf", pdf()),
+      ]);
+      if (await checkOutcome(c, rev, up)) kept++;
+    }
+    expect(kept).toBeGreaterThanOrEqual(0);
+    expect(kept).toBeLessThanOrEqual(rounds);
+  });
+
+  it("when both wait on the document lock they are serialized and stay consistent", async () => {
+    const c = await extractedDoc();
+    let releaseLock!: () => void;
+    const release = new Promise<void>((r) => (releaseLock = r));
+    let lockedResolve!: () => void;
+    const locked = new Promise<void>((r) => (lockedResolve = r));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM documents WHERE id = ${c.documentId} FOR UPDATE`;
+        lockedResolve();
+        await release;
+      },
+      { timeout: 20000 },
+    );
+    await locked;
+
+    const rev = reviewValue(prisma, c.valueId, { action: "approved" });
+    const up = createVersion(prisma, c.documentId, "v2.pdf", pdf());
+    let settled = false;
+    void Promise.race([rev, up]).then(() => (settled = true), () => (settled = true));
+    await sleep(400);
+    expect(settled).toBe(false); // both are blocked behind the lock holder
+
+    releaseLock();
+    await holder;
+    const [r, u] = await Promise.allSettled([rev, up]);
+    await checkOutcome(c, r, u);
   });
 });

@@ -19,6 +19,7 @@ export async function seedFixtures(
   prisma: PrismaClient,
   fixturesDir: string,
   logger: Logger,
+  opts: { attemptLimit?: number } = {},
 ): Promise<{ inserted: string[]; skipped: string[] }> {
   const manifest = manifestSchema.parse(JSON.parse(readFileSync(join(fixturesDir, "documents.json"), "utf8")));
   const inserted: string[] = [];
@@ -30,7 +31,7 @@ export async function seedFixtures(
     const created = await createDocument(
       prisma,
       { id: doc.id, type: doc.type, title: doc.title, filename: v1.file.split("/").pop() ?? v1.file, pdf },
-      { ifNotExists: true },
+      { ifNotExists: true, ...(opts.attemptLimit !== undefined ? { attemptLimit: opts.attemptLimit } : {}) },
     );
     (created ? inserted : skipped).push(doc.id);
   }

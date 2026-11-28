@@ -74,7 +74,7 @@ const cut = (s: string | null, n: number): string => {
 };
 const pad = (s: string, n: number): string => s.padEnd(n);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const RETRY_DELAYS_MS = [2000, 5000]; // three attempts in total, like the worker's transient handling
+const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000]; // five attempts in total, like the worker (shorter waits)
 
 /** Provider timeouts surface as TimeoutError/AbortError; 5xx, 429 and network errors are TransientError. */
 function isTransient(err: unknown): boolean {
@@ -82,7 +82,7 @@ function isTransient(err: unknown): boolean {
   return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
 }
 
-/** Calls the provider, retrying transient errors up to 3 attempts with a short backoff. */
+/** Calls the provider, retrying transient errors up to 5 attempts with a short backoff. */
 async function extractWithRetry(
   provider: ExtractionProvider,
   request: ExtractionRequest,

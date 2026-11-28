@@ -107,28 +107,31 @@ describe("processRun", () => {
     expect(r.lastError).toContain("LLM_API_KEY is not set");
   });
 
-  it("retries transient errors with backoff and fails after three attempts", async () => {
+  it("retries transient errors with 5s, 20s, 60s, 60s backoff and fails after five attempts", async () => {
     const { runId } = await newInvoice(prisma);
     const flaky = new FakeProvider(() => {
       throw new TransientError("upstream 503", { prompt: "p", rawResponse: "oops" });
     });
     const deps = makeRunnerDeps(prisma, flaky);
+    const backoffs = [5, 20, 60, 60];
 
-    expect(await processRun(deps, runId)).toBe("queued");
-    let r = await run(runId);
-    expect(r.lastError).toBe("upstream 503");
-    expect(r.availableAt.getTime()).toBeGreaterThan(Date.now() + 2000);
-    // Not claimable until the backoff elapses.
-    expect(await processRun(deps, runId)).toBe("not-claimed");
-
-    for (const expected of ["queued", "failed"]) {
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      expect(await processRun(deps, runId)).toBe("queued");
+      const r = await run(runId);
+      expect(r.lastError).toBe("upstream 503");
+      const waitS = (r.availableAt.getTime() - Date.now()) / 1000;
+      expect(waitS).toBeGreaterThan((backoffs[attempt - 1] ?? 0) - 4);
+      expect(waitS).toBeLessThan((backoffs[attempt - 1] ?? 0) + 2);
+      // Not claimable until the backoff elapses.
+      expect(await processRun(deps, runId)).toBe("not-claimed");
       await prisma.$executeRaw`UPDATE extraction_runs SET available_at = now() WHERE id = ${runId}::uuid`;
-      expect(await processRun(deps, runId)).toBe(expected);
     }
-    r = await run(runId);
-    expect(r).toMatchObject({ status: "failed", attempt: 3, lastError: "upstream 503" });
+    expect(await processRun(deps, runId)).toBe("failed");
+
+    const r = await run(runId);
+    expect(r).toMatchObject({ status: "failed", attempt: 5, lastError: "upstream 503" });
     const calls = await prisma.llmCall.findMany({ where: { runId }, orderBy: { attempt: "asc" } });
-    expect(calls.map((c) => c.attempt)).toEqual([1, 2, 3]);
+    expect(calls.map((c) => c.attempt)).toEqual([1, 2, 3, 4, 5]);
     expect(calls[0]).toMatchObject({ prompt: "p", rawResponse: "oops", error: "upstream 503" });
   });
 

@@ -22,6 +22,13 @@ export default tseslint.config(
     },
   },
   {
+    // Plain Node scripts (test tooling): declare the Node globals they use.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { process: "readonly", setTimeout: "readonly", fetch: "readonly", URL: "readonly" },
+    },
+  },
+  {
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
       "no-console": "error",

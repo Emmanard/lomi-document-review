@@ -8,7 +8,7 @@ describe("loadConfig", () => {
     const c = loadConfig(base);
     expect(c.llmApiKey).toBe("");
     expect(c.leaseSeconds).toBe(60);
-    expect(c.maxAttempts).toBe(3);
+    expect(c.maxAttempts).toBe(5);
   });
   it("rejects an LLM timeout that exceeds the lease", () => {
     expect(() => loadConfig({ ...base, LLM_TIMEOUT_MS: "90000" })).toThrow(/shorter than LEASE_SECONDS/);

@@ -6,6 +6,7 @@ describe("backoffSeconds", () => {
     expect(backoffSeconds(1)).toBe(5);
     expect(backoffSeconds(2)).toBe(20);
     expect(backoffSeconds(3)).toBe(60);
+    expect(backoffSeconds(4)).toBe(60);
   });
 });
 

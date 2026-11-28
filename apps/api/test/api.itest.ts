@@ -75,6 +75,7 @@ describe("POST /documents", () => {
 
     const run = await db.prisma.extractionRun.findUniqueOrThrow({ where: { versionId: body.versionId } });
     expect(run.status).toBe("queued");
+    expect(run.attemptLimit).toBe(3); // the injected MAX_ATTEMPTS, not the column default
     expect(enqueued).toEqual([run.id]);
   });
 

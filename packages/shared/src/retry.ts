@@ -1,4 +1,7 @@
-/** Seconds to wait before the next attempt, indexed by the attempt that just failed (1-based). */
+/**
+ * Seconds to wait before the next attempt, indexed by the attempt that just failed (1-based):
+ * 5s, 20s, then 60s for every later attempt (so five attempts wait 5s, 20s, 60s, 60s).
+ */
 export function backoffSeconds(failedAttempt: number): number {
   if (failedAttempt <= 1) return 5;
   if (failedAttempt === 2) return 20;

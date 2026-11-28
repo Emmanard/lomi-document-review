@@ -18,12 +18,16 @@ async function insertVersionAndRun(
   versionNumber: number,
   filename: string,
   pdf: Uint8Array<ArrayBuffer>,
+  attemptLimit?: number,
 ): Promise<CreatedVersion> {
   const version = await tx.documentVersion.create({
     data: { documentId, versionNumber, filename, pdf },
     select: { id: true },
   });
-  const run = await tx.extractionRun.create({ data: { versionId: version.id }, select: { id: true } });
+  const run = await tx.extractionRun.create({
+    data: { versionId: version.id, ...(attemptLimit !== undefined ? { attemptLimit } : {}) },
+    select: { id: true },
+  });
   await tx.document.update({ where: { id: documentId }, data: { currentVersionId: version.id } });
   return { documentId, versionId: version.id, versionNumber, runId: run.id };
 }
@@ -43,7 +47,7 @@ export interface NewDocument {
 export async function createDocument(
   prisma: PrismaClient,
   doc: NewDocument,
-  opts: { ifNotExists?: boolean } = {},
+  opts: { ifNotExists?: boolean; /** Attempt budget for the run (MAX_ATTEMPTS); the column default applies when omitted. */ attemptLimit?: number } = {},
 ): Promise<CreatedVersion | null> {
   const id = doc.id ?? `doc-${randomUUID()}`;
   return prisma.$transaction(async (tx) => {
@@ -55,7 +59,7 @@ export async function createDocument(
       if (opts.ifNotExists) return null;
       throw new Error(`Document ${id} already exists`);
     }
-    return insertVersionAndRun(tx, id, 1, doc.filename, doc.pdf);
+    return insertVersionAndRun(tx, id, 1, doc.filename, doc.pdf, opts.attemptLimit);
   });
 }
 
@@ -68,6 +72,7 @@ export async function createVersion(
   documentId: string,
   filename: string,
   pdf: Uint8Array<ArrayBuffer>,
+  opts: { attemptLimit?: number } = {},
 ): Promise<CreatedVersion> {
   return prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documents WHERE id = ${documentId} FOR UPDATE`;
@@ -82,6 +87,6 @@ export async function createVersion(
 
     const max = await tx.documentVersion.aggregate({ where: { documentId }, _max: { versionNumber: true } });
     const next = (max._max.versionNumber ?? 0) + 1;
-    return insertVersionAndRun(tx, documentId, next, filename, pdf);
+    return insertVersionAndRun(tx, documentId, next, filename, pdf, opts.attemptLimit);
   });
 }

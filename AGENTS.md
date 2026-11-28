@@ -58,7 +58,7 @@ LLM_TIMEOUT_MS=45000
 LEASE_SECONDS=60
 HEARTBEAT_SECONDS=15
 RECONCILE_SECONDS=15
-MAX_ATTEMPTS=3
+MAX_ATTEMPTS=5
 LOG_LEVEL=info
 ```
 
@@ -83,7 +83,7 @@ Postgres is the system of record. All timestamps `timestamptz`.
 - `id` uuid PK, `version_id` uuid UNIQUE FK
 - `status` enum `queued | extracting | extracted | failed`
 - `attempt` int default 0 (monotonic; the single authoritative attempt count, also used for fencing)
-- `attempt_limit` int default 3 (a manual retry sets it to `attempt + MAX_ATTEMPTS`)
+- `attempt_limit` int default 5 (set from `MAX_ATTEMPTS` when the run is created; a manual retry sets it to `attempt + MAX_ATTEMPTS`)
 - `available_at` timestamptz default now() (earliest time a queued run may be claimed; used for retry backoff)
 - `worker_id` text null, `lease_expires_at` timestamptz null
 - `last_error` text null, `started_at`, `completed_at`, `created_at`
@@ -144,7 +144,7 @@ Workers claim `queued` runs only. Expired `extracting` runs are moved back by th
 
 **Failure handling:**
 - Permanent errors fail immediately with a clear message and no retries: missing API key, provider 401/403, PDF parse error (parsing is deterministic, so retrying is pointless).
-- Transient errors (timeout, network error, 429, 5xx, a whole LLM response that is not valid JSON or fails the zod schema): if `attempt < attempt_limit` set `queued` with `available_at = now() + backoff` (5 seconds after attempt 1, 20 seconds after attempt 2), store `last_error`; otherwise `failed`. That is three total attempts by default. The UI must show `last_error` for both queued-after-error and failed.
+- Transient errors (timeout, network error, 429, 5xx, a whole LLM response that is not valid JSON or fails the zod schema): if `attempt < attempt_limit` set `queued` with `available_at = now() + backoff` (5 seconds after attempt 1, 20 seconds after attempt 2, 60 seconds after each later attempt), store `last_error`; otherwise `failed`. That is five total attempts by default (`MAX_ATTEMPTS`; the brief sets no retry count). The UI must show `last_error` for both queued-after-error and failed.
 - Per-field validation failures are never run failures: they become gaps (section 7).
 - All writes are fenced by `attempt` and `status='extracting'`. A catch block must never leave a run in `extracting`.
 
@@ -255,7 +255,7 @@ Live (not in CI, `pnpm e2e:live`, needs a real key): extract all three fixture t
 
 **Phase 5 - hardening and docs.** `chaos.sh`, `docker compose down -v && docker compose up` from clean, fix flakiness, write README. Gate: full clean-clone run; all tests green.
 
-**Phase 6 - submission (human).** Public repo, README check, export agent session logs to a public Gist (one file per session), optional video, open every link in a private window, submit at submit.lomilabs.ai from emmanuelomunizua@gmail.com.
+**Phase 6 - submission (human).** Public repo, README check, export agent session logs to a public Gist (one file per session), optional video, open every link in a private window, submit at submit.lomilabs.ai.
 
 ## 14. README outline (write it in phase 5, short, for an engineer joining)
 

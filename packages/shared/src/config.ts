@@ -13,7 +13,7 @@ const schema = z
     LEASE_SECONDS: num(60),
     HEARTBEAT_SECONDS: num(15),
     RECONCILE_SECONDS: num(15),
-    MAX_ATTEMPTS: num(3),
+    MAX_ATTEMPTS: num(5),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     PORT: num(3000),
   })

@@ -28,7 +28,7 @@ export interface AppDeps {
   /** Pushes a wake-up message for a run. Failures are logged; the worker's reconciler is the safety net. */
   enqueue: (runId: string) => Promise<void>;
   logger: Logger;
-  /** Attempt budget added by a manual retry (MAX_ATTEMPTS). */
+  /** Attempt budget of a new run and of a manual retry (MAX_ATTEMPTS). */
   maxAttempts: number;
 }
 
@@ -83,12 +83,11 @@ export function createApp(deps: AppDeps): Express {
   app.post("/documents", uploadSingle, async (req, res) => {
     const body = uploadBody.parse(req.body);
     const { filename, pdf } = requirePdf(req.file);
-    const created = await createDocument(prisma, {
-      type: body.type,
-      title: body.title ?? filename.replace(/\.pdf$/i, ""),
-      filename,
-      pdf,
-    });
+    const created = await createDocument(
+      prisma,
+      { type: body.type, title: body.title ?? filename.replace(/\.pdf$/i, ""), filename, pdf },
+      { attemptLimit: deps.maxAttempts },
+    );
     if (!created) throw new Error("document creation returned no row");
     await tryEnqueue(created.runId);
     const out: UploadResponse = {
@@ -103,7 +102,7 @@ export function createApp(deps: AppDeps): Express {
   app.post("/documents/:id/versions", uploadSingle, async (req, res) => {
     const { id } = idParam.parse(req.params);
     const { filename, pdf } = requirePdf(req.file);
-    const created = await createVersion(prisma, id, filename, pdf);
+    const created = await createVersion(prisma, id, filename, pdf, { attemptLimit: deps.maxAttempts });
     await tryEnqueue(created.runId);
     const out: UploadResponse = {
       documentId: created.documentId,

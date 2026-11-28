@@ -25,7 +25,15 @@ export function startQueueWorker(
       }
       await handle(parsed.data.runId);
     },
-    { connection, concurrency: 1 },
+    {
+      connection,
+      concurrency: 1,
+      // A worker that dies leaves its BullMQ job "active" until the lock expires and the stall
+      // checker moves it. Shorter than BullMQ's 30s/30s defaults so recovery after a crash is quick.
+      // Correctness does not depend on this: Postgres leases and fencing decide who owns a run.
+      lockDuration: 10_000,
+      stalledInterval: 5_000,
+    },
   );
   worker.on("error", (err) => logger.warn("queue worker error", { error: errorMessage(err) }));
   worker.on("failed", (job, err) => logger.warn("job failed", { jobId: job?.id, error: err.message }));
