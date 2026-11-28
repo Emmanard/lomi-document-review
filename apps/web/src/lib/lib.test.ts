@@ -117,20 +117,31 @@ describe("bannerFor", () => {
   it("says everything is reviewed when nothing is pending", () => {
     expect(bannerFor(detail({ values: [value({ status: "approved" })] }))).toMatchObject({ tone: "ok", text: "All values reviewed" });
   });
-  it("shows the failure message with a retry button when retryable", () => {
-    const d = detail({ version: { number: 1, status: "failed", attempt: 1, lastError: "LLM_API_KEY is not set", canRetry: true } });
-    expect(bannerFor(d)).toMatchObject({ tone: "error", detail: "LLM_API_KEY is not set", showRetry: true });
+  it("explains a failure in plain language with a retry button, keeping the raw text as technical details", () => {
+    const d = detail({ version: { number: 1, status: "failed", attempt: 5, lastError: "LLM provider returned HTTP 503: busy", canRetry: true } });
+    const b = bannerFor(d);
+    expect(b).toMatchObject({ tone: "error", text: "Extraction failed", showRetry: true });
+    expect(b.message).toMatchObject({
+      title: "Extraction couldn't be completed.",
+      hint: "You can retry when you're ready.",
+      technical: "LLM provider returned HTTP 503: busy",
+    });
+  });
+  it("names a missing key as a configuration problem", () => {
+    const d = detail({ version: { number: 1, status: "failed", attempt: 1, lastError: "LLM_API_KEY is not set: extraction is not configured.", canRetry: true } });
+    expect(bannerFor(d).message?.title).toBe("Extraction isn't configured on this server yet.");
   });
   it("hides retry for a failed old version", () => {
     const d = detail({ version: { number: 1, status: "failed", attempt: 1, lastError: "x", canRetry: false } });
     expect(bannerFor(d).showRetry).toBe(false);
   });
-  it("shows progress and the last error of a retrying run", () => {
-    const d = detail({ version: { number: 1, status: "queued", attempt: 1, lastError: "HTTP 503", canRetry: false } });
+  it("shows progress, and says a retrying run will retry on its own", () => {
+    const d = detail({ version: { number: 1, status: "queued", attempt: 1, lastError: "LLM provider returned HTTP 503: busy", canRetry: false } });
     expect(bannerFor(d)).toMatchObject({ tone: "busy", text: "Waiting to be extracted" });
-    expect(bannerFor(d).detail).toContain("HTTP 503");
+    expect(bannerFor(d).message).toMatchObject({ title: "The extraction provider is temporarily unavailable.", hint: "We'll retry automatically." });
     const e = detail({ version: { number: 1, status: "extracting", attempt: 2, lastError: null, canRetry: false } });
     expect(bannerFor(e).text).toBe("Extracting (attempt 2)");
+    expect(bannerFor(e).message).toBeUndefined();
   });
 });
 

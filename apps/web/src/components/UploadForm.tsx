@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import type { DocumentType } from "@lomi/shared";
-import { api, errorText } from "../api";
+import { api } from "../api";
+import { describeApiError, type UserMessage } from "../lib/messages";
 import { DOCUMENT_TYPES } from "../types";
 import { BTN_PRIMARY, BTN_QUIET, EYEBROW, INPUT, LABEL } from "../ui";
+import { ErrorMessage } from "./ErrorMessage";
 
 const TYPE_LABEL: Record<DocumentType, string> = {
   invoice: "Invoice",
@@ -14,7 +16,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
   const [type, setType] = useState<DocumentType>("invoice");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UserMessage | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -22,7 +24,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
     e.preventDefault();
     const file = fileRef.current?.files?.[0];
     if (!file) {
-      setError("Choose a PDF file first.");
+      setError({ title: "Choose a PDF file first." });
       return;
     }
     setBusy(true);
@@ -34,7 +36,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
       if (fileRef.current) fileRef.current.value = "";
       onUploaded(res.documentId);
     } catch (err) {
-      setError(errorText(err));
+      setError(describeApiError(err, "upload-document"));
     } finally {
       setBusy(false);
     }
@@ -92,11 +94,7 @@ export function UploadForm({ onUploaded }: { onUploaded: (documentId: string) =>
           <button disabled={busy} className={BTN_PRIMARY}>
             {busy ? "Uploading..." : "Upload"}
           </button>
-          {error ? (
-            <p role="alert" className="min-w-0 break-words text-sm font-medium text-bad-ink">
-              {error}
-            </p>
-          ) : null}
+          {error ? <ErrorMessage role="alert" message={error} className="break-words text-sm text-bad-ink" /> : null}
         </div>
       </form>
     </section>

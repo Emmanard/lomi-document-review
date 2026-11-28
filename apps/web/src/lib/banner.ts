@@ -1,13 +1,14 @@
 import type { DocumentDetail } from "@lomi/shared";
 import { isActive, valueCountText } from "./labels";
+import { describeRunError, type UserMessage } from "./messages";
 
 export type BannerTone = "attention" | "error" | "busy" | "ok";
 
 export interface Banner {
   tone: BannerTone;
   text: string;
-  /** Shown under the headline, for example the last error of a queued retry. */
-  detail?: string;
+  /** Plain-language explanation under the headline (what happened, what to do); raw text is in `technical`. */
+  message?: UserMessage;
   showRetry: boolean;
 }
 
@@ -17,14 +18,14 @@ export function bannerFor(d: DocumentDetail): Banner {
   const pending = d.values.filter((v) => v.status === "pending").length;
 
   if (status === "failed") {
-    return { tone: "error", text: "Extraction failed", detail: lastError ?? undefined, showRetry: canRetry };
+    return { tone: "error", text: "Extraction failed", message: describeRunError(lastError, status) ?? undefined, showRetry: canRetry };
   }
   if (isActive(status)) {
     const text = status === "queued" ? "Waiting to be extracted" : `Extracting (attempt ${attempt})`;
     return {
       tone: "busy",
       text,
-      detail: lastError ? `Last attempt failed, retrying automatically: ${lastError}` : undefined,
+      message: describeRunError(lastError, status) ?? undefined,
       showRetry: false,
     };
   }

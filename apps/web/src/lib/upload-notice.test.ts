@@ -22,12 +22,12 @@ function replay(start: UploadNotice | null, statuses: RunStatus[]): { shown: (st
 describe("noticeFromError", () => {
   it("marks a 409 as blocked and keeps the API's wording", () => {
     const n = noticeFromError(new ApiRequestError(409, "EXTRACTION_IN_PROGRESS", BLOCKED.message));
-    expect(n).toEqual(BLOCKED);
+    expect(n).toMatchObject(BLOCKED);
   });
   it("does not mark other failures as blocked", () => {
     expect(noticeFromError(new ApiRequestError(415, "INVALID_FILE", "File content is not a PDF")).blocked).toBe(false);
     expect(noticeFromError(new ApiRequestError(413, "FILE_TOO_LARGE", "too big")).blocked).toBe(false);
-    expect(noticeFromError(new Error("boom"))).toEqual({ message: "boom", blocked: false });
+    expect(noticeFromError(new Error("boom"))).toMatchObject({ message: "boom", blocked: false });
   });
 });
 

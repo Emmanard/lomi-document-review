@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewRequest } from "@lomi/shared";
-import { api, errorText } from "../api";
+import { api } from "../api";
 import { useResource } from "../hooks";
 import { bannerFor, type BannerTone } from "../lib/banner";
 import { runStatusLabel } from "../lib/labels";
+import { describeApiError, type UserMessage } from "../lib/messages";
 import { shouldPollDetail } from "../lib/poll";
 import { noticeFromError, settleUploadNotice, visibleUploadNotice, type UploadNotice } from "../lib/upload-notice";
 import { sortValues } from "../lib/sort";
 import { countsFromValues, progressSentence } from "../lib/visual";
 import { BTN_PRIMARY, BTN_QUIET, EYEBROW } from "../ui";
+import { ErrorMessage } from "./ErrorMessage";
 import { ProgressBar, ProgressLegend } from "./ProgressBar";
 import { StatusChip } from "./StatusChip";
 import { TextPanel } from "./TextPanel";
@@ -26,7 +28,7 @@ const TYPE_NAME = { invoice: "Invoice", lease: "Lease", market_report: "Market r
 export function DocumentDetail({ id }: { id: string }) {
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<UserMessage | null>(null);
   const [uploadNotice, setUploadNotice] = useState<UploadNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -79,7 +81,7 @@ export function DocumentDetail({ id }: { id: string }) {
       await api.retry(id);
       reload();
     } catch (e) {
-      setActionError(errorText(e));
+      setActionError(describeApiError(e, "retry"));
     } finally {
       setBusy(false);
     }
@@ -161,9 +163,9 @@ export function DocumentDetail({ id }: { id: string }) {
 
       <section aria-label="Review summary" className={`rounded-card p-4 sm:p-5 ${TONE[banner.tone]}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0" role={banner.tone === "error" ? "alert" : "status"}>
             <p className="text-xl font-semibold tracking-tight">{banner.text}</p>
-            {banner.detail ? <p className="mt-1 break-words text-sm">{banner.detail}</p> : null}
+            {banner.message ? <ErrorMessage message={banner.message} className="mt-1 break-words text-sm" /> : null}
           </div>
           {banner.showRetry ? (
             <button disabled={busy} onClick={() => void retry()} className={BTN_PRIMARY}>
@@ -178,11 +180,7 @@ export function DocumentDetail({ id }: { id: string }) {
             <span className="sr-only">{progressSentence(counts, d.version.status)}</span>
           </div>
         ) : null}
-        {actionError ? (
-          <p role="alert" className="mt-2 text-sm font-medium">
-            {actionError}
-          </p>
-        ) : null}
+        {actionError ? <ErrorMessage role="alert" message={actionError} className="mt-2 text-sm" /> : null}
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -200,9 +198,11 @@ export function DocumentDetail({ id }: { id: string }) {
           Upload new version
         </button>
         {shownNotice ? (
-          <p role="alert" className="min-w-0 break-words text-sm font-medium text-bad-ink">
-            {shownNotice.message}
-          </p>
+          <ErrorMessage
+            role="alert"
+            message={describeApiError(shownNotice.error ?? shownNotice.message, "upload-version")}
+            className="break-words text-sm text-bad-ink"
+          />
         ) : null}
       </div>
 

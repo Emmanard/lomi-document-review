@@ -1,6 +1,7 @@
 import type { DocumentListItem } from "@lomi/shared";
 import { api } from "../api";
 import { useResource } from "../hooks";
+import { shortRunMessage } from "../lib/messages";
 import { shouldPollList } from "../lib/poll";
 import { needsAttention, sortDocuments } from "../lib/sort";
 import { progressSentence } from "../lib/visual";
@@ -13,6 +14,7 @@ const TYPE_NAME = { invoice: "Invoice", lease: "Lease", market_report: "Market r
 
 function Card({ d }: { d: DocumentListItem }) {
   const failed = d.status === "failed";
+  const runMessage = shortRunMessage(d.lastError, d.status); // plain language; the raw text is on the detail page
   return (
     <li>
       <a
@@ -35,7 +37,7 @@ function Card({ d }: { d: DocumentListItem }) {
         <span className="mt-2 block text-sm font-medium">{progressSentence(d.progress, d.status)}</span>
 
         {failed ? <span className="mt-1 block text-sm font-semibold text-bad-ink">Open to retry</span> : null}
-        {d.lastError ? <span className="mt-1 block break-words text-sm text-bad-ink">{d.lastError}</span> : null}
+        {runMessage ? <span className="mt-1 block break-words text-sm text-bad-ink">{runMessage}</span> : null}
       </a>
     </li>
   );

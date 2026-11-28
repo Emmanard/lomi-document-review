@@ -7,12 +7,14 @@ export interface UploadNotice {
   message: string;
   /** True when the API refused because the current version is still queued or extracting (409). */
   blocked: boolean;
+  /** The original error, so the page can explain it in plain language. */
+  error?: unknown;
 }
 
 export function noticeFromError(err: unknown): UploadNotice {
   const message = err instanceof Error ? err.message : String(err);
   const blocked = err instanceof ApiRequestError && (err.code === "EXTRACTION_IN_PROGRESS" || err.status === 409);
-  return { message, blocked };
+  return { message, blocked, error: err };
 }
 
 /**

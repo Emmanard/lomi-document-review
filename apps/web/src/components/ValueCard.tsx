@@ -1,12 +1,13 @@
 import { useState } from "react";
 import type { ReviewRequest, ValueView } from "@lomi/shared";
-import { errorText } from "../api";
 import { valueStatusLabel } from "../lib/labels";
+import { describeApiError, type UserMessage } from "../lib/messages";
 import { prefersReducedMotion } from "../lib/motion";
 import { carriedText, previousText, showPrevious } from "../lib/previous";
 import { isGap } from "../lib/sort";
 import { humanField, splitQuote } from "../lib/visual";
 import { BTN_PRIMARY, BTN_QUIET, INPUT, LABEL } from "../ui";
+import { ErrorMessage } from "./ErrorMessage";
 
 const PILL: Record<string, string> = {
   Pending: "bg-warn-bg text-warn-ink",
@@ -32,7 +33,7 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UserMessage | null>(null);
 
   const send = async (body: ReviewRequest): Promise<boolean> => {
     setBusy(true);
@@ -41,7 +42,7 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
       await onReview(v.id, body);
       return true;
     } catch (e) {
-      setError(errorText(e));
+      setError(describeApiError(e, "review"));
       return false;
     } finally {
       setBusy(false);
@@ -50,7 +51,7 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
 
   const save = async (): Promise<void> => {
     if (!draft.trim()) {
-      setError("A value is required to correct.");
+      setError({ title: "A value is required to correct." });
       return;
     }
     const ok = await send({ action: "correct", value: draft.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
@@ -174,11 +175,7 @@ export function ValueCard({ value: v, readOnly, selected, onSelect, onReview }: 
               </button>
             </div>
           )}
-          {error ? (
-            <p role="alert" className="mt-2 break-words text-sm font-medium text-bad-ink">
-              {error}
-            </p>
-          ) : null}
+          {error ? <ErrorMessage role="alert" message={error} className="mt-2 break-words text-sm text-bad-ink" /> : null}
         </div>
       ) : null}
     </article>
