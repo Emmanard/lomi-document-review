@@ -2,6 +2,8 @@
 
 PDFs go in, an LLM extracts structured values, and a person reviews every value against the exact passage it came from. When a document is revised, reviews whose evidence did not change are carried over.
 
+Video walkthrough: [Loom](https://www.loom.com/share/c77a07972a894c9f9dc38d4703e11fd3).
+
 The original brief is in [docs/ASSIGNMENT.md](docs/ASSIGNMENT.md). Per-phase notes (what was built, what was verified, decisions and open gaps) are in [docs/progress/](docs/progress/).
 
 ## Run it
@@ -31,6 +33,8 @@ What to click first:
 ### Other providers
 
 The extraction adapter uses the OpenAI chat-completions format. Google is the default provider and the only provider tested live.
+
+**Model note.** The pipeline was developed against `gemini-4-hydrogen`. In final testing it returned 429 (quota), and `gemini-3.8-flash` and `gemini-3.6-flash` returned 503 or timed out under load, while `gemini-3.5-flash-lite` responded reliably (about 1 second). If you see the "extraction provider is temporarily unavailable" state, that is the retry path working (the run is queued again with backoff, and **Retry** requeues a failed one); set `LLM_MODEL=gemini-3.5-flash-lite` in `.env` and run `docker compose up -d`. The demo video was recorded with `gemini-3.5-flash-lite`. This reflects one afternoon of testing, and provider load varies.
 
 ```bash
 # Google (default; the model id used in the live tests)
