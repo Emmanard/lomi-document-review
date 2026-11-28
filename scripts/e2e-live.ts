@@ -2,17 +2,18 @@
  * Live extraction check against a real provider. Not part of CI: it spends tokens.
  *
  *   LLM_API_KEY=... LLM_MODEL=... pnpm e2e:live
- *   (LLM_BASE_URL defaults to OpenRouter; LLM_TIMEOUT_MS defaults to 45000.)
+ *   (LLM_BASE_URL defaults to Google's OpenAI-compatible endpoint; LLM_TIMEOUT_MS defaults to 45000.)
  *
  * It parses the three v1 fixtures, runs the real provider and the same validation
  * pipeline the worker uses (no database, no Redis), prints a table per document and
- * asserts tolerant expected values. Expected values live here only; production code
+ * asserts tolerant expected values. It then extracts invoice v2, treats every v1 value
+ * as approved, runs the pure carry-over planner and asserts 3 carried over and 2 pending. Expected values live here only; production code
  * never sees them.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildValues, createProvider, parsePdfText } from "../packages/extraction/dist/index.js";
-import type { ValueToStore } from "../packages/extraction/dist/index.js";
+import { buildValues, createProvider, parsePdfText, planCarryOver } from "../packages/extraction/dist/index.js";
+import type { BaseValue, ValueToStore } from "../packages/extraction/dist/index.js";
 import { documentTypeSchema, fixturesDir, loadFieldConfig } from "../packages/shared/dist/index.js";
 import type { DocumentType } from "../packages/shared/dist/index.js";
 
@@ -72,13 +73,19 @@ const cut = (s: string | null, n: number): string => {
   return flat.length > n ? flat.slice(0, n - 1) + "~" : flat;
 };
 const pad = (s: string, n: number): string => s.padEnd(n);
+const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
 
 function printTable(rows: ValueToStore[]): void {
-  const w = { field: 28, value: 30, evidence: 52, gap: 46 };
-  out(`${pad("FIELD", w.field)} ${pad("VALUE", w.value)} ${pad("EVIDENCE", w.evidence)} GAP REASON`);
-  out("-".repeat(w.field + w.value + w.evidence + w.gap + 3));
+  const w = { field: 28, value: 30, evidence: 52, len: 4, gap: 46 };
+  out(`${pad("FIELD", w.field)} ${pad("VALUE", w.value)} ${pad("EVIDENCE", w.evidence)} ${pad("LEN", w.len)} GAP REASON`);
+  out("-".repeat(w.field + w.value + w.evidence + w.len + w.gap + 4));
   for (const r of rows) {
-    out(`${pad(r.field, w.field)} ${pad(cut(r.value, w.value - 1), w.value)} ${pad(cut(r.evidence, w.evidence - 1), w.evidence)} ${cut(r.gapReason, w.gap)}`);
+    const len = r.evidence === null ? "" : String(r.evidence.length);
+    out(`${pad(r.field, w.field)} ${pad(cut(r.value, w.value - 1), w.value)} ${pad(cut(r.evidence, w.evidence - 1), w.evidence)} ${pad(len, w.len)} ${cut(r.gapReason, w.gap)}`);
+  }
+  const lens = rows.flatMap((r) => (r.evidence === null ? [] : [r.evidence.length]));
+  if (lens.length > 0) {
+    out(`quote length: avg ${(lens.reduce((a, b) => a + b, 0) / lens.length).toFixed(0)}, max ${Math.max(...lens)} characters`);
   }
 }
 
@@ -90,7 +97,7 @@ async function main(): Promise<number> {
   }
   const timeoutMs = Number(process.env["LLM_TIMEOUT_MS"] ?? "45000");
   const provider = createProvider({
-    baseUrl: process.env["LLM_BASE_URL"] ?? "https://openrouter.ai/api/v1",
+    baseUrl: process.env["LLM_BASE_URL"] ?? DEFAULT_BASE_URL,
     model: process.env["LLM_MODEL"] ?? "",
     apiKey,
     timeoutMs,
@@ -103,6 +110,7 @@ async function main(): Promise<number> {
   out(`model: ${provider.model}`);
   let failures = 0;
   let checks = 0;
+  const v1Invoice: { values: ValueToStore[] } = { values: [] };
 
   for (const doc of manifest) {
     const type: DocumentType = documentTypeSchema.parse(doc.type);
@@ -130,6 +138,7 @@ async function main(): Promise<number> {
     if (built.unknownFields.length) out(`dropped unknown fields: ${built.unknownFields.join(", ")}`);
     if (built.duplicateFields.length) out(`duplicate fields (kept first): ${built.duplicateFields.join(", ")}`);
     printTable(built.values);
+    if (doc.id === "doc-invoice-001") v1Invoice.values = built.values;
 
     out();
     const expected = EXPECTED[doc.id] ?? {};
@@ -147,6 +156,59 @@ async function main(): Promise<number> {
       }
       if (!ok) failures++;
       out(`${ok ? "PASS" : "FAIL"}  ${field}: ${detail}`);
+    }
+  }
+
+  // Re-extraction: invoice v2, with every v1 value treated as approved.
+  const invoice = manifest.find((d) => d.id === "doc-invoice-001");
+  const v2 = invoice?.versions.find((v) => v.version === 2);
+  if (invoice && v2 && v1Invoice.values.length > 0) {
+    out();
+    out("=== doc-invoice-001 v2 (re-extraction and carry-over)");
+    const fields = fieldConfig.invoice;
+    const text2 = await parsePdfText(new Uint8Array(readFileSync(join(dir, v2.file))));
+    try {
+      const response = await provider.extract(
+        { documentType: "invoice", fields, text: text2 },
+        { signal: AbortSignal.timeout(timeoutMs) },
+      );
+      const built2 = buildValues(fields, response.fields, text2);
+      printTable(built2.values);
+
+      const base: BaseValue[] = v1Invoice.values.map((v) => ({
+        id: `v1-${v.field}`,
+        field: v.field,
+        value: v.value,
+        evidence: v.evidence,
+        review: { id: `review-${v.field}`, action: "approved", correctedValue: null, note: null },
+      }));
+      const plan = planCarryOver(
+        base,
+        built2.values.map((v) => ({ field: v.field, value: v.value, evidence: v.evidence })),
+        text2,
+      );
+      const carried = plan.filter((d) => d.carryReview !== null).map((d) => d.field).sort();
+      const pending = plan.filter((d) => d.carryReview === null).map((d) => d.field).sort();
+      out();
+      out(`carried over (${carried.length}): ${carried.join(", ")}`);
+      out(`pending      (${pending.length}): ${pending.join(", ")}`);
+
+      const wantCarried = ["invoice_number", "issue_date", "vendor_name"];
+      const wantPending = ["due_date", "total_amount"];
+      const check = (ok: boolean, label: string, detail: string): void => {
+        checks++;
+        if (!ok) failures++;
+        out(`${ok ? "PASS" : "FAIL"}  ${label}: ${detail}`);
+      };
+      check(JSON.stringify(carried) === JSON.stringify(wantCarried), "v2 carried over", `expected ${wantCarried.join(", ")}`);
+      check(JSON.stringify(pending) === JSON.stringify(wantPending), "v2 pending", `expected ${wantPending.join(", ")}`);
+      const due = built2.values.find((v) => v.field === "due_date");
+      const total = built2.values.find((v) => v.field === "total_amount");
+      check(due?.value === "2025-11-13", "v2 due_date", `expected 2025-11-13, got ${due?.value ?? "gap"}`);
+      check(total?.value !== null && total !== undefined && Math.abs(Number(total.value) - 6126.45) < 0.005, "v2 total_amount", `expected 6126.45, got ${total?.value ?? "gap"}`);
+    } catch (err) {
+      out(`EXTRACTION ERROR: ${err instanceof Error ? err.message : String(err)}`);
+      failures++;
     }
   }
 

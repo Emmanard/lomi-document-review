@@ -69,3 +69,14 @@ export LLM_API_KEY=...   # your key
 export LLM_MODEL=...     # a current model id from your provider
 pnpm e2e:live
 ```
+
+---
+
+## Update: decisions applied after review (items 1-6)
+
+1. **Compose substitution kept as is.** Live-call note for the README outline (section 1, "Run it"): with a key set in the shell or a project `.env`, `docker compose up` makes the worker call the provider for the three seeded documents at boot (boot requeue of missing-key failures, then normal extraction, about four calls including retries). With no key, they fail visibly and nothing is spent.
+2. **Per-call log line** (worker, `llm call`): attempt, model, response mode, HTTP status, latency, outcome, and the error message on failure. It never includes the key, headers, prompt or response body (those stay in `llm_calls`). The provider reports mode and status on success (`meta`) and on error (`details`).
+3. **Prompt tightened**: "copy the SHORTEST single line or sentence fragment ... that contains both the field's label and its value", "Never quote a whole clause, sentence group or paragraph", with the verbatim, label and `raw_value`-substring rules unchanged. A unit test (`prompt.test.ts`) asserts those phrases, the unchanged rules, every normalized format, and that no fixture value appears in the prompt. `e2e-live` now prints a LEN column and avg/max quote length per document. Not yet measured against the real model.
+4. **Flake hunt**: 30 consecutive runs of the worker integration suite while one CPU-bound `yes` process per core was running (about 20 minutes): 0 unhandled rejections, 0 failed tests. Not reproduced. Added `installProcessErrorLogging` (shared) to the worker and API: unhandled rejections and uncaught exceptions are logged as structured errors with the stack and the process keeps running (restarts remain the orchestrator's job). If the flake returns, the stack will now be in the worker or API log; in the vitest harness it is still printed by vitest.
+5. **Temperature**: `temperature: 0` is sent; on HTTP 400/422 whose body mentions "temperature" or "sampling" the call is retried once without it and that is remembered; a format rejection still falls back to JSON mode, and both adaptations can happen in one call (tests cover each and both). `max_tokens` is never sent (tested).
+6. **Env docs**: `.env.example` documents Google's OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/`) as the default with OpenRouter as a commented alternative (placeholders only). The same default is now in the config loader, Compose and `e2e-live`. This differs from AGENTS.md section 3, which names OpenRouter; AGENTS.md was not edited.

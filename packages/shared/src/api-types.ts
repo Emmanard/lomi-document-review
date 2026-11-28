@@ -77,3 +77,20 @@ export interface DocumentDetail {
   text: string | null;
   values: ValueView[];
 }
+
+/** Body of POST /values/:id/review. */
+export interface ReviewRequest {
+  action: "approve" | "correct";
+  /** Required (non-empty) for "correct". */
+  value?: string;
+  note?: string;
+}
+
+/** Response of POST /documents/:id/retry. */
+export interface RetryResponse {
+  documentId: string;
+  versionId: string;
+  versionNumber: number;
+  /** "queued" when a failed run was requeued; "extracted" when it was already done (no-op). */
+  status: "queued" | "extracted";
+}

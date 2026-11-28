@@ -32,3 +32,20 @@ export function createLogger(
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+/**
+ * Logs unhandled rejections and uncaught exceptions as structured errors, with the stack,
+ * so an otherwise silent failure is diagnosable. It does not exit: restarts are the
+ * orchestrator's job and a Redis blip must not kill a worker that Postgres can recover.
+ */
+export function installProcessErrorLogging(logger: Logger): void {
+  process.on("unhandledRejection", (reason) => {
+    logger.error("unhandled rejection", {
+      error: errorMessage(reason),
+      stack: reason instanceof Error ? reason.stack : undefined,
+    });
+  });
+  process.on("uncaughtException", (err) => {
+    logger.error("uncaught exception", { error: err.message, stack: err.stack });
+  });
+}

@@ -2,6 +2,10 @@
 export interface CallDetails {
   prompt?: string;
   rawResponse?: string;
+  /** Response mode used for the call ("json_schema" or "json_object"). */
+  mode?: string;
+  /** HTTP status of the last provider response, when there was one. */
+  httpStatus?: number;
 }
 
 /** Retrying cannot help (missing key, auth failure, unparseable PDF). The run fails immediately. */

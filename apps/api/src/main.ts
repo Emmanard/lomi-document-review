@@ -1,11 +1,12 @@
 import { createPrisma } from "@lomi/db";
-import { createLogger, errorMessage, loadConfig, loadFieldConfig, retryUntil } from "@lomi/shared";
+import { createLogger, installProcessErrorLogging, errorMessage, loadConfig, loadFieldConfig, retryUntil } from "@lomi/shared";
 import { createExtractionQueue, createProducerConnection, enqueueRun } from "@lomi/shared/queue";
 import { createApp } from "./app.js";
 
 const config = loadConfig();
 const logger = createLogger(config.logLevel, { service: "api" });
 const prisma = createPrisma(config.databaseUrl);
+installProcessErrorLogging(logger);
 const redis = createProducerConnection(config.redisUrl);
 redis.on("error", (err) => logger.warn("redis error", { error: errorMessage(err) }));
 const queue = createExtractionQueue(redis);
@@ -22,6 +23,7 @@ const app = createApp({
   fieldConfig: loadFieldConfig(),
   enqueue: (runId) => enqueueRun(queue, runId),
   logger,
+  maxAttempts: config.maxAttempts,
 });
 const server = app.listen(config.port, () => logger.info("api listening", { port: config.port }));
 

@@ -1,5 +1,5 @@
 import type { DocumentType } from "@lomi/shared";
-import type { PrismaClient } from "./client.js";
+import type { Prisma, PrismaClient } from "./client.js";
 
 export interface ClaimResult {
   attempt: number;
@@ -101,6 +101,34 @@ export interface ValueRow {
   gapReason: string | null;
 }
 
+export interface ReviewSnapshotRow {
+  id: string;
+  action: "approved" | "corrected";
+  correctedValue: string | null;
+  note: string | null;
+}
+
+export interface BaseValueSnapshot {
+  id: string;
+  field: string;
+  value: string | null;
+  evidence: string | null;
+  review: ReviewSnapshotRow | null;
+}
+
+export interface CarryDecisionRow {
+  field: string;
+  previousValueId: string | null;
+  carryReview: ReviewSnapshotRow | null;
+}
+
+/** Pure carry-over planner (supplied by the extraction package); db never imports it. */
+export type CarryPlanner = (
+  base: BaseValueSnapshot[],
+  next: { field: string; value: string | null; evidence: string | null }[],
+  newText: string,
+) => CarryDecisionRow[];
+
 export interface PersistInput {
   runId: string;
   attempt: number;
@@ -108,6 +136,8 @@ export interface PersistInput {
   versionId: string;
   parsedText: string;
   values: ValueRow[];
+  /** Decides previous values and review carry-over inside the fenced transaction. */
+  planCarryOver?: CarryPlanner;
 }
 
 /**
@@ -129,10 +159,54 @@ export async function persistExtraction(prisma: PrismaClient, input: PersistInpu
       UPDATE document_versions SET parsed_text = ${input.parsedText}
       WHERE id = ${input.versionId}::uuid AND parsed_text IS NULL`;
 
+    // Idempotent: rows that already exist are left alone, and only newly inserted
+    // values get a previous pointer and a carried review (a re-run adds nothing).
+    const existing = await tx.extractedValue.findMany({ where: { versionId: input.versionId }, select: { field: true } });
+    const have = new Set(existing.map((e) => e.field));
+    const fresh = input.values.filter((v) => !have.has(v.field));
+
+    const decisions = new Map<string, CarryDecisionRow>();
+    if (fresh.length > 0 && input.planCarryOver) {
+      const base = await loadBaseSnapshot(tx, input.versionId);
+      const plan = input.planCarryOver(
+        base,
+        fresh.map((v) => ({ field: v.field, value: v.value, evidence: v.evidence })),
+        input.parsedText,
+      );
+      for (const d of plan) decisions.set(d.field, d);
+    }
+
     await tx.extractedValue.createMany({
-      data: input.values.map((v) => ({ versionId: input.versionId, ...v })),
+      data: fresh.map((v) => ({
+        versionId: input.versionId,
+        ...v,
+        previousValueId: decisions.get(v.field)?.previousValueId ?? null,
+      })),
       skipDuplicates: true,
     });
+
+    const carried = [...decisions.values()].filter((d) => d.carryReview !== null);
+    if (carried.length > 0) {
+      const ids = await tx.extractedValue.findMany({
+        where: { versionId: input.versionId, field: { in: carried.map((d) => d.field) } },
+        select: { id: true, field: true },
+      });
+      const idByField = new Map(ids.map((r) => [r.field, r.id]));
+      await tx.review.createMany({
+        data: carried.flatMap((d) => {
+          const valueId = idByField.get(d.field);
+          const r = d.carryReview;
+          if (!valueId || !r) return [];
+          return [{
+            valueId,
+            action: r.action,
+            correctedValue: r.correctedValue,
+            note: r.note,
+            carriedFromReviewId: r.id,
+          }];
+        }),
+      });
+    }
     return true;
   });
 }
@@ -213,4 +287,43 @@ export async function requeueFailedRunsByError(
     FROM document_versions v
     JOIN documents d ON d.current_version_id = v.id
     WHERE r.version_id = v.id AND r.status = 'failed' AND starts_with(r.last_error, ${errorPrefix})`;
+}
+
+/**
+ * Base version = the latest earlier version whose run is extracted. Returns its values
+ * with each value's latest review (order by created_at, then id), or [] when there is none.
+ */
+async function loadBaseSnapshot(tx: Prisma.TransactionClient, versionId: string): Promise<BaseValueSnapshot[]> {
+  const current = await tx.documentVersion.findUniqueOrThrow({
+    where: { id: versionId },
+    select: { documentId: true, versionNumber: true },
+  });
+  const base = await tx.documentVersion.findFirst({
+    where: {
+      documentId: current.documentId,
+      versionNumber: { lt: current.versionNumber },
+      run: { status: "extracted" },
+    },
+    orderBy: { versionNumber: "desc" },
+    select: { id: true },
+  });
+  if (!base) return [];
+
+  const values = await tx.extractedValue.findMany({
+    where: { versionId: base.id },
+    select: { id: true, field: true, value: true, evidence: true },
+  });
+  const reviews = await tx.review.findMany({
+    where: { valueId: { in: values.map((v) => v.id) } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, valueId: true, action: true, correctedValue: true, note: true },
+  });
+  const latest = new Map(reviews.map((r) => [r.valueId, r])); // ascending: the last one wins
+  return values.map((v) => {
+    const r = latest.get(v.id);
+    return {
+      ...v,
+      review: r ? { id: r.id, action: r.action, correctedValue: r.correctedValue, note: r.note } : null,
+    };
+  });
 }

@@ -11,3 +11,17 @@ export class ExtractionInProgressError extends Error {
     this.name = "ExtractionInProgressError";
   }
 }
+
+export class VersionNotCurrentError extends Error {
+  constructor() {
+    super("Only values of the document's current version can be reviewed.");
+    this.name = "VersionNotCurrentError";
+  }
+}
+
+export class RetryNotAllowedError extends Error {
+  constructor(readonly status: string) {
+    super(`The current version is ${status}; only a failed extraction can be retried.`);
+    this.name = "RetryNotAllowedError";
+  }
+}

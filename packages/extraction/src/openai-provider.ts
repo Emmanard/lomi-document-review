@@ -1,10 +1,6 @@
 import { PermanentError, TransientError, type CallDetails } from "./errors.js";
 import { buildUserPrompt, renderPrompt, responseJsonSchema, SYSTEM_PROMPT } from "./prompt.js";
-import type {
-  ExtractionProvider,
-  ExtractionRequest,
-  ExtractionResponse,
-} from "./provider.js";
+import type { ExtractionProvider, ExtractionRequest, ExtractionResponse } from "./provider.js";
 import { parseModelOutput } from "./response.js";
 
 export interface OpenAiProviderOptions {
@@ -22,16 +18,21 @@ interface HttpResult {
 }
 
 const FORMAT_REJECTION = /response_format|json_schema|structured|schema|unsupported/i;
+const TEMPERATURE_REJECTION = /temperature|sampling/i;
 const snippet = (s: string): string => s.replace(/\s+/g, " ").slice(0, 200);
 
 /**
- * OpenAI-compatible chat completions adapter. Tries structured outputs
- * (response_format json_schema) first; if the provider rejects that, falls back
- * to JSON mode and remembers the choice. The model's output is always validated with zod.
+ * OpenAI-compatible chat completions adapter. It sends temperature 0 and tries
+ * structured outputs (response_format json_schema) first. If the provider answers
+ * 400/422 and names the temperature/sampling parameter, the call is retried once
+ * without it; if it names the response format, the call falls back to JSON mode.
+ * Both discoveries are remembered. max_tokens is deliberately not set. The model's
+ * output is always validated with zod.
  */
 export class OpenAiCompatibleProvider implements ExtractionProvider {
   readonly model: string;
   private mode: Mode = "json_schema";
+  private sendTemperature = true;
   private readonly url: string;
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
@@ -47,47 +48,61 @@ export class OpenAiCompatibleProvider implements ExtractionProvider {
     return this.mode;
   }
 
+  get temperatureEnabled(): boolean {
+    return this.sendTemperature;
+  }
+
   async extract(request: ExtractionRequest, opts: { signal: AbortSignal }): Promise<ExtractionResponse> {
     const prompt = renderPrompt(request);
-    const details: CallDetails = { prompt };
+    const details: CallDetails = { prompt, mode: this.mode };
 
-    let res = await this.post(request, this.mode, opts.signal, details);
-    if (this.mode === "json_schema" && (res.status === 400 || res.status === 422) && FORMAT_REJECTION.test(res.body)) {
-      this.mode = "json_object";
-      res = await this.post(request, this.mode, opts.signal, details);
+    let res = await this.post(request, opts.signal, details);
+    // At most two adaptations (temperature and response format), each tried once.
+    for (let i = 0; i < 2 && (res.status === 400 || res.status === 422); i++) {
+      if (this.sendTemperature && TEMPERATURE_REJECTION.test(res.body)) {
+        this.sendTemperature = false;
+      } else if (this.mode === "json_schema" && FORMAT_REJECTION.test(res.body)) {
+        this.mode = "json_object";
+      } else {
+        break;
+      }
+      details.mode = this.mode;
+      res = await this.post(request, opts.signal, details);
     }
     details.rawResponse = res.body;
+    details.httpStatus = res.status;
     this.throwForStatus(res, details);
 
     const content = this.messageContent(res.body, details);
     const fields = parseModelOutput(content, details);
-    return { fields, model: this.model, prompt, rawResponse: res.body };
+    return {
+      fields,
+      model: this.model,
+      prompt,
+      rawResponse: res.body,
+      meta: { mode: this.mode, httpStatus: res.status, temperatureSent: this.sendTemperature },
+    };
   }
 
-  private async post(
-    request: ExtractionRequest,
-    mode: Mode,
-    signal: AbortSignal,
-    details: CallDetails,
-  ): Promise<HttpResult> {
+  private async post(request: ExtractionRequest, signal: AbortSignal, details: CallDetails): Promise<HttpResult> {
     const responseFormat =
-      mode === "json_schema"
+      this.mode === "json_schema"
         ? { type: "json_schema", json_schema: { name: "extraction", strict: true, schema: responseJsonSchema(request) } }
         : { type: "json_object" };
-    const body = JSON.stringify({
+    const payload: Record<string, unknown> = {
       model: this.model,
-      temperature: 0,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: buildUserPrompt(request) },
       ],
       response_format: responseFormat,
-    });
+    };
+    if (this.sendTemperature) payload["temperature"] = 0;
     try {
       const res = await this.fetchImpl(this.url, {
         method: "POST",
         headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
-        body,
+        body: JSON.stringify(payload),
         signal,
       });
       return { status: res.status, body: await res.text() };

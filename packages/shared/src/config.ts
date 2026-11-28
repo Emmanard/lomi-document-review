@@ -6,7 +6,7 @@ const schema = z
   .object({
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
-    LLM_BASE_URL: z.string().default("https://openrouter.ai/api/v1"),
+    LLM_BASE_URL: z.string().default("https://generativelanguage.googleapis.com/v1beta/openai/"),
     LLM_MODEL: z.string().default(""),
     LLM_API_KEY: z.string().default(""),
     LLM_TIMEOUT_MS: num(45000),

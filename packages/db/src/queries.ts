@@ -120,6 +120,85 @@ const toReviewView = (r: ReviewRow): ReviewView => ({
   carriedFrom: r.carriedFrom?.value.version.versionNumber ?? null,
 });
 
+
+const valueInclude = {
+  previous: { select: { id: true, value: true, version: { select: { versionNumber: true } } } },
+} as const;
+
+interface ValueRowWithPrevious {
+  id: string;
+  field: string;
+  fieldType: string;
+  rawValue: string | null;
+  value: string | null;
+  evidence: string | null;
+  evidenceStart: number | null;
+  evidenceEnd: number | null;
+  gapReason: string | null;
+  previous: { id: string; value: string | null; version: { versionNumber: number } } | null;
+}
+
+async function toValueViews(prisma: PrismaClient, values: ValueRowWithPrevious[]): Promise<ValueView[]> {
+  const reviews = await latestReviews(prisma, [
+    ...values.map((v) => v.id),
+    ...values.flatMap((v) => (v.previous ? [v.previous.id] : [])),
+  ]);
+  return values.map((v) => {
+    const latest = reviews.get(v.id) ?? null;
+    const prevReview = v.previous ? (reviews.get(v.previous.id) ?? null) : null;
+    return {
+      id: v.id,
+      field: v.field,
+      fieldType: v.fieldType,
+      rawValue: v.rawValue,
+      value: v.value,
+      evidence: v.evidence,
+      evidenceStart: v.evidenceStart,
+      evidenceEnd: v.evidenceEnd,
+      gapReason: v.gapReason,
+      status: deriveValueStatus(latest),
+      effectiveValue: effectiveValue(v.value, latest),
+      review: latest ? toReviewView(latest) : null,
+      previous: v.previous
+        ? {
+            value: v.previous.value,
+            version: v.previous.version.versionNumber,
+            review: prevReview ? toReviewView(prevReview) : null,
+          }
+        : null,
+    };
+  });
+}
+
+/** One value as the API shows it (used as the response of the review endpoint). */
+export async function getValueView(prisma: PrismaClient, valueId: string): Promise<ValueView> {
+  const row = await prisma.extractedValue.findUnique({ where: { id: valueId }, include: valueInclude });
+  if (!row) throw new NotFoundError(`Value ${valueId} not found`);
+  const [view] = await toValueViews(prisma, [row]);
+  if (!view) throw new NotFoundError(`Value ${valueId} not found`);
+  return view;
+}
+
+/** Progress buckets for a document version (default: current). */
+export async function getProgress(
+  prisma: PrismaClient,
+  documentId: string,
+  versionNumber?: number,
+): Promise<ProgressCounts> {
+  const doc = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: { currentVersion: { select: { versionNumber: true } } },
+  });
+  if (!doc?.currentVersion) throw new NotFoundError(`Document ${documentId} not found`);
+  const wanted = versionNumber ?? doc.currentVersion.versionNumber;
+  const version = await prisma.documentVersion.findUnique({
+    where: { documentId_versionNumber: { documentId, versionNumber: wanted } },
+    select: { id: true },
+  });
+  if (!version) throw new NotFoundError(`Version ${wanted} of document ${documentId} not found`);
+  return (await getProgressForVersions(prisma, [version.id])).get(version.id) ?? emptyProgress();
+}
+
 /** Document detail for a version (default: current). Values are unordered; the caller sorts them. */
 export async function getDocumentDetail(
   prisma: PrismaClient,
@@ -148,38 +227,9 @@ export async function getDocumentDetail(
 
   const values = await prisma.extractedValue.findMany({
     where: { versionId: version.id },
-    include: { previous: { select: { id: true, value: true, version: { select: { versionNumber: true } } } } },
+    include: valueInclude,
   });
-  const reviews = await latestReviews(prisma, [
-    ...values.map((v) => v.id),
-    ...values.flatMap((v) => (v.previous ? [v.previous.id] : [])),
-  ]);
-
-  const views: ValueView[] = values.map((v) => {
-    const latest = reviews.get(v.id) ?? null;
-    const prevReview = v.previous ? (reviews.get(v.previous.id) ?? null) : null;
-    return {
-      id: v.id,
-      field: v.field,
-      fieldType: v.fieldType,
-      rawValue: v.rawValue,
-      value: v.value,
-      evidence: v.evidence,
-      evidenceStart: v.evidenceStart,
-      evidenceEnd: v.evidenceEnd,
-      gapReason: v.gapReason,
-      status: deriveValueStatus(latest),
-      effectiveValue: effectiveValue(v.value, latest),
-      review: latest ? toReviewView(latest) : null,
-      previous: v.previous
-        ? {
-            value: v.previous.value,
-            version: v.previous.version.versionNumber,
-            review: prevReview ? toReviewView(prevReview) : null,
-          }
-        : null,
-    };
-  });
+  const views = await toValueViews(prisma, values);
 
   const status: RunStatus = version.run.status;
   return {

@@ -9,3 +9,4 @@ export * from "./parse-pdf.js";
 export * from "./prompt.js";
 export * from "./response.js";
 export * from "./openai-provider.js";
+export * from "./carry-over.js";

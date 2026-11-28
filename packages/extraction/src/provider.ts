@@ -20,6 +20,8 @@ export interface ExtractionResponse {
   model: string;
   prompt: string;
   rawResponse: string;
+  /** Transport details for logging; absent for test providers. */
+  meta?: { mode: string; httpStatus: number; temperatureSent: boolean };
 }
 
 export interface ExtractionProvider {

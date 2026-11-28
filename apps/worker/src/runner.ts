@@ -11,6 +11,7 @@ import {
   PermanentError,
   TransientError,
   buildValues,
+  planCarryOver,
   type CallDetails,
   type ExtractionProvider,
 } from "@lomi/extraction";
@@ -85,6 +86,15 @@ export async function processRun(deps: RunnerDeps, runId: string): Promise<RunOu
       { documentType: ctx.documentType, fields: deps.fieldConfig[ctx.documentType], text },
       { signal: AbortSignal.any([abort.signal, timeoutSignal]) },
     );
+    const latencyMs = Date.now() - llmStarted.getTime();
+    logger.info("llm call", {
+      attempt,
+      model,
+      mode: response.meta?.mode,
+      status: response.meta?.httpStatus,
+      latencyMs,
+      outcome: "ok",
+    });
     await logLlmCall(deps, { runId, attempt, model, started: llmStarted, prompt: response.prompt, raw: response.rawResponse, error: null });
 
     const built = buildValues(deps.fieldConfig[ctx.documentType], response.fields, text);
@@ -98,6 +108,7 @@ export async function processRun(deps: RunnerDeps, runId: string): Promise<RunOu
       versionId: ctx.versionId,
       parsedText: text,
       values,
+      planCarryOver,
     });
     if (!committed) {
       logger.warn("fenced: persist rejected, result discarded", { attempt });
@@ -117,6 +128,15 @@ export async function processRun(deps: RunnerDeps, runId: string): Promise<RunOu
     const message = timedOut ? `LLM call timed out after ${config.llmTimeoutMs} ms` : errorMessage(err);
     const details = detailsOf(err);
     if (llmStarted) {
+      logger.warn("llm call", {
+        attempt,
+        model,
+        mode: details.mode,
+        status: details.httpStatus,
+        latencyMs: Date.now() - llmStarted.getTime(),
+        outcome: "error",
+        error: message,
+      });
       await logLlmCall(deps, {
         runId,
         attempt,

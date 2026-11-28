@@ -4,7 +4,11 @@ import {
   createDocument,
   createVersion,
   getDocumentDetail,
+  getProgress,
+  getValueView,
   listDocuments,
+  retryRun,
+  reviewValue,
   type PrismaClient,
 } from "@lomi/db";
 import {
@@ -12,6 +16,7 @@ import {
   type DocumentDetail,
   type FieldConfig,
   type Logger,
+  type RetryResponse,
   type UploadResponse,
 } from "@lomi/shared";
 import { errorHandler, notFoundHandler } from "./http-error.js";
@@ -23,6 +28,8 @@ export interface AppDeps {
   /** Pushes a wake-up message for a run. Failures are logged; the worker's reconciler is the safety net. */
   enqueue: (runId: string) => Promise<void>;
   logger: Logger;
+  /** Attempt budget added by a manual retry (MAX_ATTEMPTS). */
+  maxAttempts: number;
 }
 
 const ENQUEUE_TIMEOUT_MS = 1500;
@@ -32,7 +39,18 @@ const uploadBody = z.object({
   title: z.string().trim().min(1).max(200).optional(),
 });
 const idParam = z.object({ id: z.string().min(1) });
-const detailQuery = z.object({ version: z.coerce.number().int().positive().optional() });
+const uuidParam = z.object({ id: z.uuid() });
+const versionQuery = z.object({ version: z.coerce.number().int().positive().optional() });
+const reviewBody = z
+  .object({
+    action: z.enum(["approve", "correct"]),
+    value: z.string().optional(),
+    note: z.string().max(2000).optional(),
+  })
+  .refine((b) => b.action !== "correct" || (b.value ?? "").trim().length > 0, {
+    path: ["value"],
+    message: "A non-empty value is required to correct",
+  });
 
 export function createApp(deps: AppDeps): Express {
   const { prisma, logger } = deps;
@@ -102,9 +120,39 @@ export function createApp(deps: AppDeps): Express {
 
   app.get("/documents/:id", async (req, res) => {
     const { id } = idParam.parse(req.params);
-    const { version } = detailQuery.parse(req.query);
+    const { version } = versionQuery.parse(req.query);
     const detail = await getDocumentDetail(prisma, id, version);
     res.json(sortValues(detail, deps.fieldConfig));
+  });
+
+  app.get("/documents/:id/progress", async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const { version } = versionQuery.parse(req.query);
+    res.json(await getProgress(prisma, id, version));
+  });
+
+  app.post("/documents/:id/retry", async (req, res) => {
+    const { id } = idParam.parse(req.params);
+    const result = await retryRun(prisma, id, deps.maxAttempts);
+    if (result.outcome === "requeued") await tryEnqueue(result.runId);
+    const out: RetryResponse = {
+      documentId: result.documentId,
+      versionId: result.versionId,
+      versionNumber: result.versionNumber,
+      status: result.outcome === "requeued" ? "queued" : "extracted",
+    };
+    res.status(200).json(out);
+  });
+
+  app.post("/values/:id/review", express.json({ limit: "100kb" }), async (req, res) => {
+    const { id } = uuidParam.parse(req.params);
+    const body = reviewBody.parse(req.body ?? {});
+    await reviewValue(prisma, id, {
+      action: body.action === "approve" ? "approved" : "corrected",
+      correctedValue: body.action === "correct" ? (body.value ?? "").trim() : null,
+      note: body.note?.trim() ? body.note.trim() : null,
+    });
+    res.json(await getValueView(prisma, id));
   });
 
   app.use(notFoundHandler);

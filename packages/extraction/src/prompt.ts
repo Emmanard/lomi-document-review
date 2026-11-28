@@ -5,7 +5,7 @@ export const SYSTEM_PROMPT = `You extract structured fields from the text of one
 Rules:
 - Use ONLY the supplied document text. Never guess, infer, calculate, or use outside knowledge.
 - For each requested field return an object with: field, raw_value, normalized_value, evidence, not_found_reason.
-- evidence: copy a short passage from the document CHARACTER FOR CHARACTER (same case, punctuation and spacing). When the value has a label in the text, include the label, for example "Due Date: 2024-01-31", not just "2024-01-31". Keep it to the line or sentence that states the value.
+- evidence: copy the SHORTEST single line or sentence fragment of the document that contains both the field's label and its value, CHARACTER FOR CHARACTER (same case, punctuation and spacing). Include the label when the text has one, for example "Due Date: 2024-01-31", not just "2024-01-31". Never quote a whole clause, sentence group or paragraph. If the value has no label, quote the shortest fragment that makes the value unambiguous.
 - raw_value: the value exactly as written in the document. It MUST be a substring of evidence.
 - normalized_value: the raw value converted to the format required for the field's type (see below).
 - If a field is not stated in the text, set raw_value, normalized_value and evidence to null and give a short reason in not_found_reason. Otherwise not_found_reason is null.

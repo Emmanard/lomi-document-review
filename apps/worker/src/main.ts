@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { createPrisma } from "@lomi/db";
 import { createProvider, parsePdfText } from "@lomi/extraction";
-import { createLogger, errorMessage, loadConfig, loadFieldConfig, retryUntil } from "@lomi/shared";
+import { createLogger, installProcessErrorLogging, errorMessage, loadConfig, loadFieldConfig, retryUntil } from "@lomi/shared";
 import {
   createExtractionQueue,
   createProducerConnection,
@@ -18,6 +18,7 @@ const config = loadConfig();
 const workerId = `worker-${hostname()}-${randomUUID().slice(0, 8)}`;
 const logger = createLogger(config.logLevel, { service: "worker", workerId });
 const prisma = createPrisma(config.databaseUrl);
+installProcessErrorLogging(logger);
 
 const producerConn = createProducerConnection(config.redisUrl);
 producerConn.on("error", (err) => logger.warn("redis producer error", { error: errorMessage(err) }));
